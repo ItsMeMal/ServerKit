@@ -154,6 +154,7 @@ function FileManager() {
         remoteGuard,
         toast,
         t,
+        customerHomePath: isCustomer ? `/home/${user?.username}` : null,
     });
 
     const { treeExpanded, treeCache, refreshTree, treeLoading, toggleTreeExpand } = useFileTree({
