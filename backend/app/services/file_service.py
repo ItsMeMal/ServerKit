@@ -316,8 +316,6 @@ class FileService:
     def _require_writable(cls, path: str) -> None:
         """Raise unless a mutating operation may touch *path*."""
         cls._require_allowed(path)
-        if cls._is_customer_home_root(path):
-            raise PermissionDeniedError("The hosting account root cannot be removed, renamed, or modified")
         if cls.is_path_readonly(path):
             raise PermissionDeniedError(cls._READONLY)
 
@@ -535,6 +533,8 @@ class FileService:
     @classmethod
     def delete(cls, path: str) -> Dict:
         """Delete a file or directory."""
+        if cls._is_customer_home_root(path):
+            raise PermissionDeniedError("The hosting account root cannot be deleted")
         cls._require_writable(path)
         cls._require_no_protected_inside(path)
 
@@ -555,6 +555,8 @@ class FileService:
     @classmethod
     def rename(cls, old_path: str, new_name: str) -> Dict:
         """Rename a file or directory."""
+        if cls._is_customer_home_root(old_path):
+            raise PermissionDeniedError("The hosting account root cannot be renamed")
         cls._require_writable(old_path)
         cls._require_no_protected_inside(old_path)
 
@@ -618,6 +620,8 @@ class FileService:
     @classmethod
     def move(cls, src_path: str, dest_path: str) -> Dict:
         """Move a file or directory."""
+        if cls._is_customer_home_root(src_path):
+            raise PermissionDeniedError("The hosting account root cannot be moved")
         # A move removes the source, so unlike copy both ends must be writable.
         for candidate in (src_path, dest_path):
             cls._require_writable(candidate)
@@ -641,6 +645,8 @@ class FileService:
     @classmethod
     def change_permissions(cls, path: str, mode: str) -> Dict:
         """Change file/directory permissions."""
+        if cls._is_customer_home_root(path):
+            raise PermissionDeniedError("The hosting account root permissions are managed by the panel")
         cls._require_writable(path)
 
         if not os.path.exists(path):
