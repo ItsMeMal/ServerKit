@@ -6,10 +6,16 @@ but non-zero values are rejected until their runtime enforcement is implemented.
 """
 
 import os
-import pwd
 import re
 import shutil
 import subprocess
+
+try:
+    import pwd
+    import grp
+except ImportError:
+    pwd = None
+    grp = None
 
 from flask import current_app
 
@@ -159,7 +165,7 @@ class HostingAccountService:
         }:
             raise ValueError("This username is reserved by the operating system")
 
-        if os.name != "posix" or not hasattr(os, "geteuid"):
+        if os.name != "posix" or not hasattr(os, "geteuid") or pwd is None or grp is None:
             raise RuntimeError("Customer hosting accounts can only be provisioned on Linux")
         if os.geteuid() != 0:
             raise RuntimeError("ServerKit must run with root privileges to provision hosting users")
