@@ -85,6 +85,7 @@ const HostingDatabases = () => {
             });
             setCredentials({
                 ...result.credentials,
+                engine: result.database?.engine,
                 site_name: result.database?.site_name,
                 database_name: result.database?.name,
             });
@@ -106,6 +107,7 @@ const HostingDatabases = () => {
             const result = await api.revealHostingDatabaseCredentials(database.id);
             setCredentials({
                 ...result,
+                engine: database.engine,
                 site_name: database.site_name,
                 database_name: database.name,
             });
