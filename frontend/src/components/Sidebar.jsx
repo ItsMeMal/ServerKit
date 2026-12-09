@@ -159,13 +159,17 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
     };
 
     const visibleItems = useMemo(() => {
-        const core = getVisibleItems(user?.sidebar_config);
+        const isCustomer = user?.role === 'customer' || user?.is_customer === true;
+        // Customer mode is deliberately a narrow hosting surface. Never merge
+        // operator/server/extension navigation into a customer session.
+        const core = getVisibleItems(user?.sidebar_config)
+            .filter((item) => !isCustomer || item.id === 'files');
         const hiddenIds = getHiddenItemIds(user?.sidebar_config);
         // Merge contributed nav items, dedup by id (core wins). Plugins
         // can claim a category; default to 'system' so they always land
         // somewhere visible.
         const existingIds = new Set(core.map((i) => i.id));
-        const fromPlugins = (pluginNav || [])
+        const fromPlugins = (isCustomer ? [] : (pluginNav || []))
             .filter((item) => (
                 item && item.id && item.route
                 && !existingIds.has(item.id)
@@ -347,7 +351,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                             </span>
                             </>
                         )}
-                    <QuickCreate variant="header" />
+                    {user?.role !== 'customer' && <QuickCreate variant="header" />}
                 </div>
             ) : (
                 <div className="brand-section">
