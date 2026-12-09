@@ -21,6 +21,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
     const { t } = useTranslation();
     const label = useLabel();
     const { user, logout, hasPermission } = useAuth();
+    const isCustomer = user?.role === 'customer' || user?.is_customer === true;
     const { theme, setTheme, whiteLabel } = useTheme();
     const { layout, setLayout } = useLayout();
     const { activeWorkspace } = useWorkspace();
@@ -159,7 +160,6 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
     };
 
     const visibleItems = useMemo(() => {
-        const isCustomer = user?.role === 'customer' || user?.is_customer === true;
         // Customer mode is deliberately a narrow hosting surface. Never merge
         // operator/server/extension navigation into a customer session.
         const core = getVisibleItems(user?.sidebar_config)
@@ -351,7 +351,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                             </span>
                             </>
                         )}
-                    {user?.role !== 'customer' && <QuickCreate variant="header" />}
+                    {!isCustomer && <QuickCreate variant="header" />}
                 </div>
             ) : (
                 <div className="brand-section">
@@ -388,7 +388,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                 })}
             </div>
 
-            {devMode && (
+            {devMode && !isCustomer && (
                 <>
                     <div className="nav-category nav-category--dev">{t('nav.devTools', 'Dev tools')}</div>
                     <nav className="nav">
@@ -481,69 +481,75 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                                 </SharedButton>
                             </div>
                         </div>
-                        <div className="context-menu-section">
-                            <div className="context-menu-label" id="layout-switcher-label">{t('nav.layout', 'Layout')}</div>
-                            <div className="theme-switcher" role="group" aria-labelledby="layout-switcher-label">
-                                <SharedButton variant="unstyled"
-                                    type="button"
-                                    className={`theme-btn ${layout === 'sidebar' ? 'active' : ''}`}
-                                    onClick={() => setLayout('sidebar')}
-                                    aria-label={t('nav.layoutSidebarLong', 'Sidebar layout')}
-                                    aria-pressed={layout === 'sidebar'}
-                                    title={t('nav.layoutSidebar', 'Sidebar')}
-                                >
-                                    <PanelLeft size={14} aria-hidden="true" />
-                                </SharedButton>
-                                <SharedButton variant="unstyled"
-                                    type="button"
-                                    className={`theme-btn ${layout === 'rail' ? 'active' : ''}`}
-                                    onClick={() => setLayout('rail')}
-                                    aria-label={t('nav.layoutCompactLong', 'Compact rail layout')}
-                                    aria-pressed={layout === 'rail'}
-                                    title={t('nav.layoutCompact', 'Compact')}
-                                >
-                                    <PanelLeftClose size={14} aria-hidden="true" />
-                                </SharedButton>
-                                <SharedButton variant="unstyled"
-                                    type="button"
-                                    className={`theme-btn ${layout === 'topbar' ? 'active' : ''}`}
-                                    onClick={() => setLayout('topbar')}
-                                    aria-label={t('nav.layoutTopbarLong', 'Top bar layout')}
-                                    aria-pressed={layout === 'topbar'}
-                                    title={t('nav.layoutTopbar', 'Top bar')}
-                                >
-                                    <PanelTop size={14} aria-hidden="true" />
-                                </SharedButton>
+                        {!isCustomer && (
+                            <div className="context-menu-section">
+                                <div className="context-menu-label" id="layout-switcher-label">{t('nav.layout', 'Layout')}</div>
+                                <div className="theme-switcher" role="group" aria-labelledby="layout-switcher-label">
+                                    <SharedButton variant="unstyled"
+                                        type="button"
+                                        className={`theme-btn ${layout === 'sidebar' ? 'active' : ''}`}
+                                        onClick={() => setLayout('sidebar')}
+                                        aria-label={t('nav.layoutSidebarLong', 'Sidebar layout')}
+                                        aria-pressed={layout === 'sidebar'}
+                                        title={t('nav.layoutSidebar', 'Sidebar')}
+                                    >
+                                        <PanelLeft size={14} aria-hidden="true" />
+                                    </SharedButton>
+                                    <SharedButton variant="unstyled"
+                                        type="button"
+                                        className={`theme-btn ${layout === 'rail' ? 'active' : ''}`}
+                                        onClick={() => setLayout('rail')}
+                                        aria-label={t('nav.layoutCompactLong', 'Compact rail layout')}
+                                        aria-pressed={layout === 'rail'}
+                                        title={t('nav.layoutCompact', 'Compact')}
+                                    >
+                                        <PanelLeftClose size={14} aria-hidden="true" />
+                                    </SharedButton>
+                                    <SharedButton variant="unstyled"
+                                        type="button"
+                                        className={`theme-btn ${layout === 'topbar' ? 'active' : ''}`}
+                                        onClick={() => setLayout('topbar')}
+                                        aria-label={t('nav.layoutTopbarLong', 'Top bar layout')}
+                                        aria-pressed={layout === 'topbar'}
+                                        title={t('nav.layoutTopbar', 'Top bar')}
+                                    >
+                                        <PanelTop size={14} aria-hidden="true" />
+                                    </SharedButton>
+                                </div>
                             </div>
-                        </div>
+                        )}
+
                         <div className="context-menu-divider" />
-                        <SharedButton variant="unstyled"
-                            type="button"
-                            className="context-menu-item"
-                            onClick={() => { navigate('/settings/appearance'); setMenuOpen(false); }}
-                        >
-                            <Palette size={15} aria-hidden="true" />
-                            {t('nav.appearance', 'Appearance')}
-                            <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
-                        </SharedButton>
-                        <SharedButton variant="unstyled"
-                            type="button"
-                            className="context-menu-item"
-                            onClick={() => { navigate('/settings/sidebar'); setMenuOpen(false); }}
-                        >
-                            <PanelLeft size={15} aria-hidden="true" />
-                            {t('nav.customizeSidebar', 'Customize sidebar')}
-                            <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
-                        </SharedButton>
-                        <SharedButton variant="unstyled"
-                            type="button"
-                            className="context-menu-item"
-                            onClick={() => { navigate('/settings'); setMenuOpen(false); }}
-                        >
-                            <Settings size={15} aria-hidden="true" />
-                            {t('nav.allSettings', 'All settings')}
-                            <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
-                        </SharedButton>
+                        {!isCustomer && (
+                            <SharedButton variant="unstyled"
+                                type="button"
+                                className="context-menu-item"
+                                onClick={() => { navigate('/settings/appearance'); setMenuOpen(false); }}
+                            >
+                                <Palette size={15} aria-hidden="true" />
+                                {t('nav.appearance', 'Appearance')}
+                                <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
+                            </SharedButton>
+                            <SharedButton variant="unstyled"
+                                type="button"
+                                className="context-menu-item"
+                                onClick={() => { navigate('/settings/sidebar'); setMenuOpen(false); }}
+                            >
+                                <PanelLeft size={15} aria-hidden="true" />
+                                {t('nav.customizeSidebar', 'Customize sidebar')}
+                                <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
+                            </SharedButton>
+                            <SharedButton variant="unstyled"
+                                type="button"
+                                className="context-menu-item"
+                                onClick={() => { navigate('/settings'); setMenuOpen(false); }}
+                            >
+                                <Settings size={15} aria-hidden="true" />
+                                {t('nav.allSettings', 'All settings')}
+                                <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
+                            </SharedButton>
+    
+                        )}
                         <div className="context-menu-divider" />
                         <SharedButton variant="unstyled" type="button" className="context-menu-item danger" onClick={logout}>
                             <LogOut size={15} aria-hidden="true" />
