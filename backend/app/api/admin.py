@@ -80,16 +80,28 @@ def create_user():
     user.set_password(password)
 
     db.session.add(user)
+    provisioned_linux_username = None
     try:
         db.session.flush()
         if role == User.ROLE_CUSTOMER:
-            HostingAccountService.create_for_user(user, hosting_limits)
+            hosting_account = HostingAccountService.create_for_user(user, hosting_limits)
+            provisioned_linux_username = hosting_account.unix_username
         db.session.commit()
     except (ValueError, RuntimeError) as exc:
         db.session.rollback()
+        if provisioned_linux_username:
+            try:
+                HostingAccountService.remove_linux_user(provisioned_linux_username)
+            except RuntimeError:
+                current_app.logger.exception("Failed to clean up Linux user after customer DB rollback")
         return jsonify({'error': str(exc)}), 400
     except Exception:
         db.session.rollback()
+        if provisioned_linux_username:
+            try:
+                HostingAccountService.remove_linux_user(provisioned_linux_username)
+            except RuntimeError:
+                current_app.logger.exception("Failed to clean up Linux user after customer DB rollback")
         raise
 
     # Log the action
@@ -210,10 +222,13 @@ def update_user(user_id):
         )
 
     # Create a hosting account when converting an existing staff account to a customer.
+    provisioned_linux_username = None
+    previous_hosting_limits = None
     if user.is_customer and user.hosting_account is None:
         try:
             db.session.flush()
-            HostingAccountService.create_for_user(user, data.get('hosting_limits'))
+            hosting_account = HostingAccountService.create_for_user(user, data.get('hosting_limits'))
+            provisioned_linux_username = hosting_account.unix_username
             changes['hosting_account'] = 'created'
         except (ValueError, RuntimeError) as exc:
             db.session.rollback()
@@ -222,13 +237,32 @@ def update_user(user_id):
     # A quota change is applied to the Linux user before the DB values are committed.
     if user.is_customer and 'hosting_limits' in data and user.hosting_account is not None:
         try:
+            previous_hosting_limits = user.hosting_account.limits_dict()
             HostingAccountService.update_limits(user.hosting_account, data['hosting_limits'])
             changes['hosting_limits'] = 'updated'
         except (ValueError, RuntimeError) as exc:
             db.session.rollback()
             return jsonify({'error': str(exc)}), 400
 
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if provisioned_linux_username:
+            try:
+                HostingAccountService.remove_linux_user(provisioned_linux_username)
+            except RuntimeError:
+                current_app.logger.exception("Failed to clean up Linux user after customer DB rollback")
+        elif previous_hosting_limits is not None:
+            try:
+                account = User.query.get(user_id).hosting_account
+                if account is not None:
+                    HostingAccountService.update_limits(account, previous_hosting_limits)
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception("Failed to restore hosting quota after DB rollback")
+        raise
 
     # Log the update
     if changes:
