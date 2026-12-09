@@ -111,6 +111,7 @@ export const CORE_ROUTES = Object.freeze([
     { id: 'legacy-git-extension-tab', path: '/git-ext/:tab', placement: 'dashboard', legacyRedirect: 'git-extension' },
 
     { id: 'files', path: '/files', placement: 'dashboard', group: 'files', component: 'FileManager', titleKey: 'app.routeManifest.fileManager', title: 'File manager' },
+    { id: 'hosting', path: '/hosting', placement: 'dashboard', component: 'HostingSites', title: 'Websites' },
     { id: 'monitoring', path: '/monitoring', placement: 'dashboard', group: 'monitoring', component: 'Monitoring', titleKey: 'common.labels.monitoring', title: 'Monitoring' },
     { id: 'monitors', path: '/monitoring/monitors', placement: 'dashboard', group: 'monitoring', component: 'Monitors', titleKey: 'app.routeManifest.monitors', title: 'Monitors' },
     { id: 'incidents', path: '/monitoring/incidents', placement: 'dashboard', group: 'monitoring', component: 'Incidents', titleKey: 'app.routeManifest.incidents', title: 'Incidents' },
