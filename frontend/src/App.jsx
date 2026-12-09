@@ -99,8 +99,9 @@ function PrivateRoute({ children }) {
         return <Navigate to="/setup" />;
     }
 
-    if (isAuthenticated && user?.role === 'customer' && location.pathname === '/') {
-        return <Navigate to="/files" replace />;
+    if (isAuthenticated && user?.role === 'customer') {
+        const customerPath = location.pathname === '/files' || location.pathname.startsWith('/files/');
+        if (!customerPath) return <Navigate to="/files" replace />;
     }
     if (isAuthenticated) return children;
 
