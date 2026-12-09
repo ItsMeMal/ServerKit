@@ -1,0 +1,305 @@
+.hosting-databases {
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+    color: var(--text-primary, #e8eaf0);
+}
+
+.hosting-databases__page {
+    width: 100%;
+}
+
+.hosting-databases__intro {
+    padding: 1.5rem 0 .75rem;
+}
+
+.hosting-databases__intro h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -.035em;
+}
+
+.hosting-databases__intro p:last-child {
+    max-width: 40rem;
+    margin: .5rem 0 0;
+    color: var(--text-secondary, #9298a6);
+    font-size: .9rem;
+    line-height: 1.55;
+}
+
+.hosting-databases__eyebrow {
+    margin: 0 0 .45rem;
+    color: var(--text-tertiary, #818999);
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .13em;
+}
+
+.hosting-databases__count {
+    color: var(--text-secondary, #9298a6);
+    font-size: .78rem;
+}
+
+.hosting-databases__notice,
+.hosting-databases__error {
+    padding: .8rem 1rem;
+    border: 1px solid var(--border, rgba(140, 150, 170, .2));
+    border-radius: .65rem;
+    font-size: .85rem;
+    line-height: 1.5;
+}
+
+.hosting-databases__notice {
+    background: rgba(45, 150, 105, .08);
+}
+
+.hosting-databases__error {
+    background: rgba(200, 70, 70, .08);
+}
+
+.hosting-databases__empty {
+    display: flex;
+    min-height: 16rem;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: .8rem;
+    padding: 2rem;
+    border: 1px dashed var(--border, rgba(140, 150, 170, .28));
+    border-radius: .9rem;
+    background: var(--surface-subtle, rgba(130, 140, 160, .035));
+}
+
+.hosting-databases__empty h3 {
+    margin: 0;
+    font-size: 1.08rem;
+    font-weight: 620;
+}
+
+.hosting-databases__empty p {
+    max-width: 34rem;
+    margin: 0 0 .35rem;
+    color: var(--text-secondary, #9298a6);
+    font-size: .88rem;
+    line-height: 1.55;
+}
+
+.hosting-databases__empty-icon,
+.hosting-db-row__icon,
+.hosting-db-credentials__icon {
+    display: grid;
+    width: 2.6rem;
+    height: 2.6rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid var(--border, rgba(140, 150, 170, .22));
+    border-radius: .75rem;
+    color: var(--text-secondary, #9298a6);
+}
+
+.hosting-databases__list {
+    overflow: hidden;
+    border-top: 1px solid var(--border, rgba(140, 150, 170, .2));
+}
+
+.hosting-db-row {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1.2fr) minmax(10rem, .8fr) auto;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 1.05rem .25rem;
+    border-bottom: 1px solid var(--border, rgba(140, 150, 170, .2));
+}
+
+.hosting-db-row__identity {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: .85rem;
+}
+
+.hosting-db-row__identity > div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+.hosting-db-row__identity h3 {
+    overflow: hidden;
+    margin: 0;
+    font-size: .9rem;
+    font-weight: 620;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hosting-db-row__identity span:last-child,
+.hosting-db-row__access small {
+    color: var(--text-tertiary, #818999);
+    font-size: .72rem;
+}
+
+.hosting-db-row__access {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: .2rem;
+    font-family: var(--font-mono, monospace);
+    font-size: .75rem;
+}
+
+.hosting-db-row__access span,
+.hosting-db-row__access small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hosting-db-row__actions {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+}
+
+.hosting-db-row__delete {
+    color: var(--danger, #d87979);
+}
+
+.hosting-db-credentials {
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border, rgba(140, 150, 170, .24));
+    border-radius: .85rem;
+    background: var(--surface-subtle, rgba(130, 140, 160, .035));
+}
+
+.hosting-db-credentials__header {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    padding-bottom: .9rem;
+    border-bottom: 1px solid var(--border, rgba(140, 150, 170, .16));
+}
+
+.hosting-db-credentials__header > div:nth-child(2) {
+    min-width: 0;
+    flex: 1;
+}
+
+.hosting-db-credentials__header h3 {
+    margin: 0;
+    font-size: .9rem;
+    font-weight: 650;
+}
+
+.hosting-db-credentials__header p {
+    overflow: hidden;
+    margin: .25rem 0 0;
+    color: var(--text-secondary, #9298a6);
+    font-size: .75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hosting-db-credentials__actions {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+}
+
+.hosting-db-credentials__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .8rem 1.4rem;
+    padding: 1rem 0 .75rem;
+}
+
+.hosting-db-credentials__grid > div {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: .25rem;
+}
+
+.hosting-db-credentials__grid span {
+    color: var(--text-tertiary, #818999);
+    font-size: .7rem;
+}
+
+.hosting-db-credentials__grid code {
+    overflow-wrap: anywhere;
+    color: var(--text-primary, #e8eaf0);
+    font-size: .8rem;
+}
+
+.hosting-db-credentials__password {
+    position: relative;
+}
+
+.hosting-db-credentials__password button {
+    align-self: flex-start;
+    margin-top: .1rem;
+}
+
+.hosting-db-credentials__warning {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    margin: .2rem 0 0;
+    color: var(--text-secondary, #9298a6);
+    font-size: .72rem;
+}
+
+.hosting-databases__form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.hosting-databases__field-error {
+    color: var(--danger, #df7777);
+    font-size: .75rem;
+}
+
+.hosting-databases__form-note {
+    margin: 0;
+    color: var(--text-secondary, #9298a6);
+    font-size: .78rem;
+    line-height: 1.55;
+}
+
+.hosting-databases__spin {
+    animation: hosting-db-spin 1s linear infinite;
+}
+
+@keyframes hosting-db-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 800px) {
+    .hosting-db-row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .8rem;
+        padding: 1rem 0;
+    }
+
+    .hosting-db-row__actions {
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 560px) {
+    .hosting-db-credentials__header {
+        flex-wrap: wrap;
+    }
+
+    .hosting-db-credentials__actions {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .hosting-db-credentials__grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
