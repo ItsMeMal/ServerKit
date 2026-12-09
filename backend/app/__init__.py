@@ -50,7 +50,7 @@ from app.bootstrap.logging import configure_logging as _configure_logging
 
 def customer_api_path_allowed(path):
     """Only explicitly customer-safe API surfaces are reachable by hosting customers."""
-    safe_prefixes = ("/api/v1/auth", "/api/v1/files")
+    safe_prefixes = ("/api/v1/auth", "/api/v1/files", "/api/v1/hosting")
     return any(path == prefix or path.startswith(prefix + "/") for prefix in safe_prefixes)
 
 
