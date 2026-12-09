@@ -1,8 +1,9 @@
 """Provision and enforce local shared-hosting customer accounts.
 
-Only Linux user disk and inode quotas are advertised as enforced here.
-The additional cPanel/CloudLinux-style fields are reserved in the data model,
-but non-zero values are rejected until their runtime enforcement is implemented.
+Linux user quotas enforce disk and inode limits when enabled on the home
+filesystem. Website and database counts are enforced by the customer API.
+Other cPanel/CloudLinux-style resource fields remain reserved and non-zero
+values are rejected until their runtime enforcement is implemented.
 """
 
 import os
