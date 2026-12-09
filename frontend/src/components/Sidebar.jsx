@@ -521,10 +521,11 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
 
                         <div className="context-menu-divider" />
                         {!isCustomer && (
-                            <SharedButton variant="unstyled"
-                                type="button"
-                                className="context-menu-item"
-                                onClick={() => { navigate('/settings/appearance'); setMenuOpen(false); }}
+                            <>
+                                <SharedButton variant="unstyled"
+                                    type="button"
+                                    className="context-menu-item"
+                                    onClick={() => { navigate('/settings/appearance'); setMenuOpen(false); }}
                             >
                                 <Palette size={15} aria-hidden="true" />
                                 {t('nav.appearance', 'Appearance')}
@@ -548,7 +549,8 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                                 {t('nav.allSettings', 'All settings')}
                                 <ChevronRight size={14} className="context-menu-arrow" aria-hidden="true" />
                             </SharedButton>
-    
+
+                            </>
                         )}
                         <div className="context-menu-divider" />
                         <SharedButton variant="unstyled" type="button" className="context-menu-item danger" onClick={logout}>
