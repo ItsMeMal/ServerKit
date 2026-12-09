@@ -203,6 +203,57 @@ class FileService:
         }
 
     @classmethod
+    def _is_customer_home_root(cls, path: str) -> bool:
+        account = cls.customer_account_for_request()
+        if account is None:
+            return False
+        try:
+            return os.path.realpath(path) == os.path.realpath(account.home_dir)
+        except (ValueError, OSError):
+            return False
+
+    @classmethod
+    def _customer_ids(cls):
+        account = cls.customer_account_for_request()
+        if account is None:
+            return None
+        if pwd is None:
+            raise PermissionDeniedError("Customer file ownership requires a POSIX account")
+        try:
+            info = pwd.getpwnam(account.unix_username)
+        except KeyError as exc:
+            raise PermissionDeniedError("Customer Linux account is unavailable") from exc
+        return info.pw_uid, info.pw_gid
+
+    @classmethod
+    def apply_customer_ownership(cls, path: str, recursive: bool = False) -> None:
+        """Assign mutations made by the root panel process to the customer UID."""
+        ids = cls._customer_ids()
+        if ids is None:
+            return
+        uid, gid = ids
+
+        def chown_one(candidate):
+            try:
+                os.chown(candidate, uid, gid, follow_symlinks=False)
+            except (OSError, NotImplementedError) as exc:
+                raise PermissionDeniedError(
+                    "Could not assign the file to the hosting account owner"
+                ) from exc
+
+        if recursive and os.path.isdir(path) and not os.path.islink(path):
+            chown_one(path)
+            for root, dirs, files in os.walk(path, topdown=True, followlinks=False):
+                for name in dirs + files:
+                    chown_one(os.path.join(root, name))
+                for name in list(dirs):
+                    full_path = os.path.join(root, name)
+                    if os.path.islink(full_path):
+                        dirs.remove(name)
+        else:
+            chown_one(path)
+
+    @classmethod
     def is_path_allowed(cls, path: str) -> bool:
         """Check if path is within allowed directories and not panel-internal."""
         try:
@@ -265,6 +316,8 @@ class FileService:
     def _require_writable(cls, path: str) -> None:
         """Raise unless a mutating operation may touch *path*."""
         cls._require_allowed(path)
+        if cls._is_customer_home_root(path):
+            raise PermissionDeniedError("The hosting account root cannot be removed, renamed, or modified")
         if cls.is_path_readonly(path):
             raise PermissionDeniedError(cls._READONLY)
 
@@ -421,10 +474,12 @@ class FileService:
             if create_backup and os.path.exists(path):
                 backup_path = f"{path}.bak"
                 shutil.copy2(path, backup_path)
+                cls.apply_customer_ownership(backup_path)
 
             # Write file
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
+            cls.apply_customer_ownership(path)
 
             return {
                 'path': path,
@@ -451,6 +506,8 @@ class FileService:
 
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
+            cls.apply_customer_ownership(parent)
+            cls.apply_customer_ownership(path)
 
             return {'path': path}
         except PermissionError as e:
@@ -468,6 +525,7 @@ class FileService:
 
         try:
             os.makedirs(path)
+            cls.apply_customer_ownership(path)
             return {'path': path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
@@ -532,6 +590,8 @@ class FileService:
         # is written, so it gets the full check.
         if not cls.is_path_allowed(src_path):
             raise PermissionDeniedError(cls._DENIED)
+        if cls._is_customer_home_root(src_path):
+            raise PermissionDeniedError("The hosting account root cannot be copied")
         cls._require_no_protected_inside(src_path)
         cls._require_writable(dest_path)
 
@@ -548,6 +608,7 @@ class FileService:
                 shutil.copytree(src_path, dest_path, symlinks=True)
             else:
                 shutil.copy2(src_path, dest_path)
+            cls.apply_customer_ownership(dest_path, recursive=True)
             return {'src': src_path, 'dest': dest_path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
@@ -570,6 +631,7 @@ class FileService:
 
         try:
             shutil.move(src_path, dest_path)
+            cls.apply_customer_ownership(dest_path, recursive=True)
             return {'src': src_path, 'dest': dest_path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
