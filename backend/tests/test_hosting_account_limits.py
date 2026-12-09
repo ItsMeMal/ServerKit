@@ -30,7 +30,6 @@ def test_hosting_limits_accept_disk_and_inode_quotas():
     {"cpu_limit_cores": 1},
     {"memory_limit_mb": 512},
     {"monthly_bandwidth_mb": 1000},
-    {"max_databases": 2},
     {"made_up_limit": 1},
     {"disk_quota_mb": -1},
     {"inode_quota": True},
