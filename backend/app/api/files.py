@@ -268,7 +268,7 @@ def analyze_directory():
 @permission_required('files', 'read')
 def get_type_breakdown():
     """Get file type breakdown for a directory."""
-    path = request.args.get('path', '/home')
+    path = FileService.resolve_request_path(request.args.get('path'), fallback='/home')
     max_depth = request.args.get('max_depth', 3, type=int)
 
     result = FileService.get_file_type_breakdown(path, max_depth=max_depth)
@@ -411,7 +411,7 @@ def s3_delete():
 
 
 @files_bp.route('/s3/download-url', methods=['GET'])
-@permission_required('files', 'read')
+@admin_required
 def s3_download_url():
     """Return a short-lived presigned URL the browser can download directly."""
     path = request.args.get('path')
@@ -422,7 +422,7 @@ def s3_download_url():
 
 
 @files_bp.route('/s3/upload', methods=['POST'])
-@permission_required('files', 'write')
+@admin_required
 def s3_upload():
     """Upload a file into the bucket at the given prefix."""
     if 'file' not in request.files:
