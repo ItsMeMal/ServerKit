@@ -11,8 +11,10 @@ import string
 
 try:
     import pwd
+    import grp
 except ImportError:
     pwd = None
+    grp = None
 
 from flask import Blueprint, current_app, jsonify
 from app import db
@@ -184,6 +186,9 @@ def create_customer_site():
         if pwd is None or not hasattr(os, 'chown'):
             raise RuntimeError('Customer website provisioning requires a Linux host')
         account_info = pwd.getpwnam(account.unix_username)
+        if grp is None:
+            raise RuntimeError("POSIX group lookup is required for website publishing")
+        web_gid = grp.getgrnam("www-data").gr_gid
         if app_type == "php":
             starter = "<?php\n// Your website is ready. Replace this file with your application.\n"
             filename = "index.php"
@@ -197,10 +202,12 @@ def create_customer_site():
         starter_path = os.path.join(document_root, filename)
         with open(starter_path, "x", encoding="utf-8") as file:
             file.write(starter)
-        os.chown(document_root, account_info.pw_uid, account_info.pw_gid)
-        os.chown(starter_path, account_info.pw_uid, account_info.pw_gid)
-        os.chmod(document_root, 0o755)
-        os.chmod(starter_path, 0o644)
+        # Nginx reads the site's public tree through www-data; customer PHP
+        # workers still own it by UID and cannot traverse another home directory.
+        os.chown(document_root, account_info.pw_uid, web_gid)
+        os.chown(starter_path, account_info.pw_uid, web_gid)
+        os.chmod(document_root, 0o750)
+        os.chmod(starter_path, 0o640)
 
         app = Application(
             name=service_name,
