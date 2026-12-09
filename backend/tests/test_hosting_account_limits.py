@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.exceptions import PermissionDeniedError
+from app import customer_api_path_allowed
 from app.models import HostingAccount
 from app.services.file_service import FileService
 from app.services.hosting_account_service import HostingAccountService
@@ -97,3 +98,27 @@ def test_customer_disk_usage_reports_account_quota_not_host_mount(customer_home)
     mounts = FileService.get_all_disk_mounts()
     assert len(mounts["mounts"]) == 1
     assert mounts["mounts"][0]["mountpoint"] == str(home)
+
+
+@pytest.mark.parametrize("path", [
+    "/api/v1/files/browse",
+    "/api/v1/files/upload",
+    "/api/v1/auth/me",
+    "/api/v1/auth/logout",
+])
+def test_customer_api_allowlist_contains_only_customer_surfaces(path):
+    assert customer_api_path_allowed(path)
+
+
+@pytest.mark.parametrize("path", [
+    "/api/v1/system/metrics",
+    "/api/v1/system/capacity",
+    "/api/v1/servers",
+    "/api/v1/apps",
+    "/api/v1/domains",
+    "/api/v1/databases/mysql",
+    "/api/v1/marketplace/registry",
+    "/api/v1/files/s3/browse",
+])
+def test_customer_api_allowlist_rejects_operator_surfaces(path):
+    assert not customer_api_path_allowed(path)
