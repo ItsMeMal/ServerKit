@@ -9,6 +9,7 @@ import * as wordpressMethods from './wordpress.js';
 import * as systemMethods from './system.js';
 import * as securityMethods from './security.js';
 import * as fileMethods from './files.js';
+import * as hostingMethods from './hosting.js';
 import * as dnsMethods from './dns.js';
 import * as pluginMethods from './plugins.js';
 import * as deploymentJobMethods from './deploymentJobs.js';
@@ -72,6 +73,7 @@ class ApiService extends ApiClient {
             systemMethods,
             securityMethods,
             fileMethods,
+            hostingMethods,
             dnsMethods,
             pluginMethods,
             deploymentJobMethods,
