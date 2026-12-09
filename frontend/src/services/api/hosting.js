@@ -44,3 +44,30 @@ export async function deleteHostingDatabase(databaseId) {
         method: 'DELETE',
     });
 }
+
+
+export async function createHostingDomain(siteId, data) {
+    return this.request(`/hosting/sites/${siteId}/domains`, {
+        method: 'POST',
+        body: data,
+    });
+}
+
+export async function deleteHostingDomain(siteId, domainId) {
+    return this.request(`/hosting/sites/${siteId}/domains/${domainId}`, {
+        method: 'DELETE',
+    });
+}
+
+export async function enableHostingDomainSsl(siteId, domainId, data = {}) {
+    return this.request(`/hosting/sites/${siteId}/domains/${domainId}/ssl/enable`, {
+        method: 'POST',
+        body: data,
+    });
+}
+
+export async function disableHostingDomainSsl(siteId, domainId) {
+    return this.request(`/hosting/sites/${siteId}/domains/${domainId}/ssl/disable`, {
+        method: 'POST',
+    });
+}
