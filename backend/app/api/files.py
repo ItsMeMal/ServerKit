@@ -344,12 +344,15 @@ def upload_file():
 
         # Ensure parent directory exists
         parent = os.path.dirname(full_path)
-        if not os.path.exists(parent):
+        parent_was_missing = not os.path.exists(parent)
+        if parent_was_missing:
             os.makedirs(parent)
 
         # Save file and attribute it to the hosting UID. The panel itself
         # runs as root; without this chown, user quotas would not count uploads.
         file.save(full_path)
+        if parent_was_missing:
+            FileService.apply_customer_ownership(parent, recursive=True)
         try:
             FileService.apply_customer_ownership(full_path)
         except Exception:
