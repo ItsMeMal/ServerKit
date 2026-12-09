@@ -88,7 +88,7 @@ def render_site_config(name: str, app_type: str, domains: List[str],
     if app_type in ['php', 'wordpress']:
         selected_upstream = upstream or f'unix:/run/php/php{php_version}-fpm.sock'
         if not re.fullmatch(
-            r'unix:/run/php/php[0-9]+(?:\\.[0-9]+)?-fpm(?:-[A-Za-z0-9_-]+)?\\.sock',
+            r'unix:/run/php/php[0-9]+(?:\.[0-9]+)?-fpm(?:-[A-Za-z0-9_-]+)?\.sock',
             selected_upstream,
         ):
             return {'success': False, 'error': 'Invalid PHP-FPM socket path'}
