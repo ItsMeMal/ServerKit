@@ -22,6 +22,7 @@ const UserModal = ({ user, onSave, onClose }) => {
 
     const isEditing = !!user;
     const isSelf = user?.id === currentUser?.id;
+    const isCustomer = user?.role === 'customer';
     const form = useForm({
         initialValues: valuesForUser(user),
         validate: (values) => validateUser(values, { isEditing }),
@@ -78,6 +79,7 @@ const UserModal = ({ user, onSave, onClose }) => {
                                 id="username"
                                 placeholder={t('app.userModal.enterUsername', 'Enter username')}
                                 required
+                                disabled={isCustomer}
                             />
                         </FormField>
 
@@ -118,7 +120,7 @@ const UserModal = ({ user, onSave, onClose }) => {
                             <Select
                                 value={form.values.role}
                                 onValueChange={handleRoleChange}
-                                disabled={isSelf}
+                                disabled={isSelf || isCustomer}
                             >
                                 <SelectTrigger id="role">
                                     <SelectValue />
@@ -132,6 +134,11 @@ const UserModal = ({ user, onSave, onClose }) => {
                             </Select>
                             {isSelf && (
                                 <span className="form-help">{t('app.userModal.youCannotChangeYourOwnRole', 'You cannot change your own role')}</span>
+                            )}
+                            {isCustomer && (
+                                <span className="form-help">
+                                    {t('app.userModal.hostingRoleLockedToLinuxAccount', 'Customer role and username are tied to the Linux hosting account. Deprovision it before changing either.')}
+                                </span>
                             )}
                         </div>
 
