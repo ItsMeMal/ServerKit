@@ -47,6 +47,10 @@ def _customer_context():
 def _site_payload(app):
     domains = Domain.query_active().filter_by(application_id=app.id).all()
     first_domain = domains[0] if domains else None
+    base = SiteDomainService.covering_base(first_domain.name) if first_domain else None
+    ssl_enabled = bool(first_domain and (
+        first_domain.ssl_enabled or (base and SiteDomainService.https_enabled(base))
+    ))
     return {
         "id": app.id,
         "name": app.name,
@@ -55,10 +59,7 @@ def _site_payload(app):
         "status": app.status,
         "document_root": app.root_path,
         "domains": [row.to_dict() for row in domains],
-        "url": SiteDomainService.site_url(
-            first_domain.name,
-            ssl=bool(first_domain.ssl_enabled),
-        ) if first_domain else None,
+        "url": SiteDomainService.site_url(first_domain.name, ssl=ssl_enabled) if first_domain else None,
         "created_at": app.created_at.isoformat() if app.created_at else None,
         "updated_at": app.updated_at.isoformat() if app.updated_at else None,
     }
@@ -78,7 +79,7 @@ def _installed_php_versions():
 def _customer_sites_query(user):
     return (
         Application.query_active()
-        .filter_by(user_id=user.id, managed_by="host")
+        .filter_by(user_id=user.id, source="manual")
         .filter(Application.app_type.in_(("php", "static")))
     )
 
@@ -153,7 +154,7 @@ def create_customer_site():
         else:
             php_version = max(choices, key=lambda value: tuple(int(part) for part in value.split(".")))
 
-    service_name = f"{user.username[:20]}-{slug}"
+    service_name = f"c{user.id}-{slug}"
     clash = Application.name_clash_error(service_name)
     if clash:
         return jsonify({"error": clash}), 409
@@ -176,6 +177,8 @@ def create_customer_site():
     if len(dns_label) > 63:
         dns_label = dns_label[:63].rstrip("-")
 
+    fpm_pool_name = None
+    fpm_pool_created = False
     try:
         os.makedirs(document_root, mode=0o755, exist_ok=False)
         if pwd is None or not hasattr(os, 'chown'):
@@ -206,7 +209,10 @@ def create_customer_site():
             php_version=php_version,
             root_path=document_root,
             source="manual",
-            managed_by="host",
+            # NULL means this is a ServerKit-managed site. 'host' is reserved
+            # for adopted sites whose existing nginx configuration belongs to
+            # an external operator and must never be rewritten by the panel.
+            managed_by=None,
             ingress_plane="nginx",
             environment_type="standalone",
             user_id=user.id,
@@ -214,6 +220,25 @@ def create_customer_site():
         )
         db.session.add(app)
         db.session.flush()
+
+        if app_type == "php":
+            fpm_pool_name = f"sk{app.id}"
+            pool_result = PHPService.create_pool(
+                php_version,
+                fpm_pool_name,
+                config={
+                    "user": account.unix_username,
+                    "group": account.unix_username,
+                    "open_basedir": f"{account.home_dir}:/tmp:/usr/share/php",
+                    "max_children": 5,
+                    "start_servers": 1,
+                    "min_spare": 1,
+                    "max_spare": 2,
+                },
+            )
+            if not pool_result.get("success"):
+                raise RuntimeError(pool_result.get("error") or "Could not create the isolated PHP-FPM pool")
+            fpm_pool_created = True
 
         publication = SiteDomainService.give_subdomain(app, label=dns_label)
         if not publication.get("success"):
@@ -227,6 +252,8 @@ def create_customer_site():
         }), 201
     except Exception as exc:
         db.session.rollback()
+        if fpm_pool_created and fpm_pool_name:
+            PHPService.delete_pool(php_version, fpm_pool_name)
         try:
             if os.path.isdir(document_root) and os.path.commonpath((public_root, os.path.realpath(document_root))) == public_root:
                 shutil.rmtree(document_root)
@@ -258,7 +285,7 @@ def _owned_hosting_app(user, site_id):
     return Application.query_active().filter_by(
         id=site_id,
         user_id=user.id,
-        managed_by="host",
+        source="manual",
     ).filter(Application.app_type.in_(("php", "static"))).first()
 
 
