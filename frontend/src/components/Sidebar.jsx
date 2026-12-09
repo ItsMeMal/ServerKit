@@ -163,7 +163,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
         // Customer mode is deliberately a narrow hosting surface. Never merge
         // operator/server/extension navigation into a customer session.
         const core = getVisibleItems(user?.sidebar_config)
-            .filter((item) => !isCustomer || item.id === 'files');
+            .filter((item) => !isCustomer || ['hosting', 'files'].includes(item.id));
         const hiddenIds = getHiddenItemIds(user?.sidebar_config);
         // Merge contributed nav items, dedup by id (core wins). Plugins
         // can claim a category; default to 'system' so they always land
