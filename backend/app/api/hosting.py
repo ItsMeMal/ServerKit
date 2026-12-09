@@ -307,7 +307,27 @@ def republish_customer_site(site_id):
 
 def _validate_customer_domain_name(raw_name):
     from app.api.domains import validate_and_sanitize_domain
-    return validate_and_sanitize_domain(raw_name)
+    name, error = validate_and_sanitize_domain(raw_name)
+    if error:
+        return name, error
+
+    reserved_suffixes = (
+        ".localhost", ".local", ".internal", ".test", ".invalid",
+        ".example", ".lan", ".home.arpa",
+    )
+    if name == "localhost" or name.endswith(reserved_suffixes):
+        return None, "Local and reserved hostnames cannot be added as custom domains"
+
+    for base in SiteDomainService.all_base_domains():
+        base = (base or "").strip().lower().rstrip(".")
+        if base and (name == base or name.endswith("." + base)):
+            return None, "This hostname belongs to the hosting administrator's managed-sites domain"
+
+    panel_host = (SiteDomainService.panel_host() or "").strip().lower().rstrip(".")
+    if panel_host and (name == panel_host or name.endswith("." + panel_host)):
+        return None, "The ServerKit panel hostname cannot be assigned to a customer website"
+
+    return name, None
 
 
 def _owned_customer_domain(app, domain_id):
