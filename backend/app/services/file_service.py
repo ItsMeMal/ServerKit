@@ -108,14 +108,20 @@ class FileService:
 
     @classmethod
     def customer_account_for_request(cls):
-        """Return the active caller's hosting account, if this is a customer request."""
+        """Return the active caller's hosting account, failing closed for customers."""
         if not has_request_context():
             return None
+
         try:
             from app.middleware.rbac import get_current_user
             user = get_current_user()
-            if not user or not getattr(user, "is_customer", False):
-                return None
+        except Exception as exc:
+            raise PermissionDeniedError("Could not resolve the authenticated file owner") from exc
+
+        if user is None or not getattr(user, "is_customer", False):
+            return None
+
+        try:
             account = user.hosting_account
             if account is None or account.status != "active":
                 raise PermissionDeniedError("Hosting account is not active")
@@ -131,8 +137,8 @@ class FileService:
             return account
         except PermissionDeniedError:
             raise
-        except Exception:
-            return None
+        except Exception as exc:
+            raise PermissionDeniedError("Hosting account could not be verified") from exc
 
     @classmethod
     def customer_home_for_current_user(cls):
