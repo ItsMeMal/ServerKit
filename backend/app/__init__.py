@@ -48,6 +48,12 @@ FRONTEND_DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__f
 from app.bootstrap.logging import configure_logging as _configure_logging
 
 
+def customer_api_path_allowed(path):
+    """Only explicitly customer-safe API surfaces are reachable by hosting customers."""
+    safe_prefixes = ("/api/v1/auth", "/api/v1/files")
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in safe_prefixes)
+
+
 def create_app(config_name=None):
     """Assemble the panel in dependency order; retain public extension exports."""
     global socketio
@@ -93,6 +99,39 @@ def create_app(config_name=None):
         start_runtime(app)
 
     register_http_handlers(app)
+
+    # Customer accounts are a separate hosting surface, not a lower-privilege
+    # operator account. Deny every operator API by default, including legacy
+    # endpoints protected only by @jwt_required(). Add a route here only after
+    # its ownership checks and per-account quota enforcement are implemented.
+    from flask import jsonify, request
+    from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+
+    @app.before_request
+    def restrict_customer_api_surface():
+        if not request.path.startswith("/api/v1/"):
+            return None
+        verify_jwt_in_request(optional=True)
+        identity = get_jwt_identity()
+        if identity is None:
+            return None
+        try:
+            user_id = int(identity)
+        except (TypeError, ValueError):
+            return None
+        from app.models import User
+        user = db.session.get(User, user_id)
+        if user is None or not user.is_customer:
+            return None
+        if not user.is_active:
+            return jsonify({"error": "Customer account is deactivated"}), 403
+        if not customer_api_path_allowed(request.path):
+            return jsonify({
+                "error": "This API is not available to hosting customers",
+                "code": "customer_api_forbidden",
+            }), 403
+        return None
+
     return app
 
 
