@@ -127,12 +127,54 @@ const UserModal = ({ user, onSave, onClose }) => {
                                     <SelectItem value="admin">{t('app.userModal.adminFullAccess', 'Admin - full access')}</SelectItem>
                                     <SelectItem value="developer">{t('app.userModal.developerManageAppsAndDeployments', 'Developer - manage services and deployments')}</SelectItem>
                                     <SelectItem value="viewer">{t('app.userModal.viewerReadOnlyAccess', 'Viewer - read-only access')}</SelectItem>
+                                    <SelectItem value="customer">{t('app.userModal.customerHostingAccount', 'Customer - shared hosting account')}</SelectItem>
                                 </SelectContent>
                             </Select>
                             {isSelf && (
                                 <span className="form-help">{t('app.userModal.youCannotChangeYourOwnRole', 'You cannot change your own role')}</span>
                             )}
                         </div>
+
+                        {form.values.role === 'customer' && (
+                            <div className="form-group customer-hosting-limits">
+                                <h4>{t('app.userModal.hostingLimits', 'Hosting account limits')}</h4>
+                                <FormRow>
+                                    <FormField
+                                        label={t('app.userModal.diskQuotaMb', 'Disk quota (MB)')}
+                                        htmlFor="diskQuotaMb"
+                                        required
+                                        error={form.getFieldError('disk_quota_mb')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('disk_quota_mb')}
+                                            id="diskQuotaMb"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.inodeQuota', 'Inode quota')}
+                                        htmlFor="inodeQuota"
+                                        required
+                                        error={form.getFieldError('inode_quota')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('inode_quota')}
+                                            id="inodeQuota"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                </FormRow>
+                                <span className="form-help">
+                                    {t('app.userModal.hardFilesystemQuotaOnly', '0 = unlimited. Disk and inode limits are enforced by Linux user quotas. The /home filesystem must already have user quotas enabled.')}
+                                </span>
+                            </div>
+                        )}
 
                         <div className="form-group">
                             <label className="checkbox-label">
@@ -163,9 +205,13 @@ const UserModal = ({ user, onSave, onClose }) => {
                                 <span className="role-name">{t('app.userModal.viewer', 'Viewer')}</span>
                                 <span className="role-desc">{t('app.userModal.readOnlyAccessToDashboardsAnd', 'Read-only access to dashboards and logs')}</span>
                             </div>
+                            <div className="role-item">
+                                <span className="role-name">{t('app.userModal.customer', 'Customer')}</span>
+                                <span className="role-desc">{t('app.userModal.customerOwnsHostingOnly', 'Access to their own hosting files and account resources only')}</span>
+                            </div>
                         </div>
 
-                        {form.values.role !== 'admin' && (
+                        {form.values.role !== 'admin' && form.values.role !== 'customer' && (
                             <div className="customize-permissions-section">
                                 <Button
                                     type="button"
