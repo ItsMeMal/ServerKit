@@ -505,12 +505,13 @@ class FileService:
         try:
             # Ensure parent directory exists
             parent = os.path.dirname(path)
-            if not os.path.exists(parent):
+            parent_was_missing = not os.path.exists(parent)
+            if parent_was_missing:
                 os.makedirs(parent)
 
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
-            cls.apply_customer_ownership(parent)
+            cls.apply_customer_ownership(parent, recursive=parent_was_missing)
             cls.apply_customer_ownership(path)
 
             return {'path': path}
@@ -529,7 +530,7 @@ class FileService:
 
         try:
             os.makedirs(path)
-            cls.apply_customer_ownership(path)
+            cls.apply_customer_ownership(path, recursive=True)
             return {'path': path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
