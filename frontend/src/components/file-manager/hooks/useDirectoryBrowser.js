@@ -32,7 +32,7 @@ export default function useDirectoryBrowser({
     const [searchParams, setSearchParams] = useSearchParams();
     const isWithinCustomerHome = (path) => {
         if (!customerHomePath || !path) return false;
-        const home = customerHomePath.replace(/\\/+$/, '');
+        const home = customerHomePath.replace(/\/+$/, '');
         return path === home || path.startsWith(`${home}/`);
     };
     const defaultPath = customerHomePath || '/home';
