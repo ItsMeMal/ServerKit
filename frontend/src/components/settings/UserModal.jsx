@@ -228,7 +228,7 @@ const UserModal = ({ user, onSave, onClose }) => {
                                     {t('app.userModal.zeroMeansUnlimited', '0 = unlimited. Website and database counts are checked by the hosting API.')}
                                 </span>
                                 <span className="form-help">
-                                    {t('app.userModal.hardFilesystemQuotaOnly', '0 = unlimited. Disk and inode limits are enforced by Linux user quotas. The /home filesystem must already have user quotas enabled.')}
+                                    {t('app.userModal.hardFilesystemQuotaOnly', '0 = unlimited. Set a positive disk or inode quota only after Linux user quotas are enabled on the filesystem containing /home.')}
                                 </span>
                             </div>
                         )}
