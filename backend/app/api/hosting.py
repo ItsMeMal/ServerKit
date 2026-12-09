@@ -56,11 +56,17 @@ def _site_payload(app):
         .order_by(Domain.is_primary.desc(), Domain.id.asc())
         .all()
     )
+    domain_payloads = []
+    for row in domains:
+        base = SiteDomainService.covering_base(row.name)
+        wildcard_ssl = bool(base and SiteDomainService.https_enabled(base))
+        item = row.to_dict()
+        item["wildcard_ssl"] = wildcard_ssl
+        item["effective_ssl"] = bool(row.ssl_enabled or wildcard_ssl)
+        domain_payloads.append(item)
+
     first_domain = domains[0] if domains else None
-    base = SiteDomainService.covering_base(first_domain.name) if first_domain else None
-    ssl_enabled = bool(first_domain and (
-        first_domain.ssl_enabled or (base and SiteDomainService.https_enabled(base))
-    ))
+    first_payload = domain_payloads[0] if domain_payloads else None
     return {
         "id": app.id,
         "name": app.name,
@@ -68,8 +74,11 @@ def _site_payload(app):
         "php_version": app.php_version,
         "status": app.status,
         "document_root": app.root_path,
-        "domains": [row.to_dict() for row in domains],
-        "url": SiteDomainService.site_url(first_domain.name, ssl=ssl_enabled) if first_domain else None,
+        "domains": domain_payloads,
+        "url": SiteDomainService.site_url(
+            first_domain.name,
+            ssl=bool(first_payload["effective_ssl"]),
+        ) if first_domain else None,
         "created_at": app.created_at.isoformat() if app.created_at else None,
         "updated_at": app.updated_at.isoformat() if app.updated_at else None,
     }
