@@ -7,6 +7,8 @@ from app import customer_api_path_allowed
 from app.models import HostingAccount
 from app.services.file_service import FileService
 from app.services.hosting_account_service import HostingAccountService
+from app.api.hosting import _database_identifier
+from app.services.nginx.rendering import render_site_config
 
 
 def test_hosting_limits_default_to_unlimited():
@@ -108,6 +110,8 @@ def test_customer_disk_usage_reports_account_quota_not_host_mount(customer_home)
     "/api/v1/hosting/sites",
     "/api/v1/hosting/sites/12/publish",
     "/api/v1/hosting/php-versions",
+    "/api/v1/hosting/databases",
+    "/api/v1/hosting/databases/12/credentials",
 ])
 def test_customer_api_allowlist_contains_only_customer_surfaces(path):
     assert customer_api_path_allowed(path)
@@ -126,3 +130,44 @@ def test_customer_api_allowlist_contains_only_customer_surfaces(path):
 ])
 def test_customer_api_allowlist_rejects_operator_surfaces(path):
     assert not customer_api_path_allowed(path)
+
+
+def test_customer_database_login_identifiers_are_unique_and_mysql_safe():
+    first = _database_identifier(14, 27, "main-production", username=True)
+    second = _database_identifier(14, 27, "main-preview", username=True)
+    assert first != second
+    assert len(first) <= 32
+    assert len(second) <= 32
+    assert first.replace("_", "").isalnum()
+    assert second.replace("_", "").isalnum()
+
+
+def test_customer_database_names_fit_postgresql_identifier_limit():
+    name = _database_identifier(123456, 789012, "a-very-long-database-name-for-a-customer-site")
+    assert len(name) <= 63
+    assert name.startswith("sk123456_789012_")
+
+
+def test_customer_php_vhost_uses_valid_isolated_fpm_socket():
+    result = render_site_config(
+        name="c14-site",
+        app_type="php",
+        domains=["site.example.test"],
+        root_path="/home/customer/public_html/site",
+        php_version="8.2",
+        upstream="unix:/run/php/php8.2-fpm-sk27.sock",
+    )
+    assert result["success"] is True
+    assert "fastcgi_pass unix:/run/php/php8.2-fpm-sk27.sock;" in result["config"]
+
+
+def test_customer_php_vhost_rejects_untrusted_socket_path():
+    result = render_site_config(
+        name="c14-site",
+        app_type="php",
+        domains=["site.example.test"],
+        root_path="/home/customer/public_html/site",
+        php_version="8.2",
+        upstream="unix:/tmp/attacker.sock",
+    )
+    assert result["success"] is False
