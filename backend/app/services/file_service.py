@@ -237,9 +237,23 @@ class FileService:
         ids = cls._customer_ids()
         if ids is None:
             return
-        uid, gid = ids
+        uid, customer_gid = ids
+        account = cls.customer_account_for_request()
+        public_root = os.path.abspath(os.path.join(account.home_dir, "public_html"))
+        try:
+            web_gid = grp.getgrnam("www-data").gr_gid if grp is not None else None
+        except KeyError as exc:
+            raise PermissionDeniedError("The www-data group is unavailable") from exc
+        if web_gid is None:
+            raise PermissionDeniedError("The web server group is unavailable")
 
         def chown_one(candidate):
+            absolute = os.path.abspath(candidate)
+            try:
+                inside_public_root = os.path.commonpath((public_root, absolute)) == public_root
+            except ValueError:
+                inside_public_root = False
+            gid = web_gid if inside_public_root else customer_gid
             try:
                 os.chown(candidate, uid, gid, follow_symlinks=False)
             except (OSError, NotImplementedError) as exc:
