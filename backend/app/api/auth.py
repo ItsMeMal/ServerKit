@@ -130,6 +130,11 @@ def register():
         role = User.ROLE_ADMIN
     elif invitation:
         role = invitation.role
+        if role == User.ROLE_CUSTOMER:
+            raise ValidationError(
+                'Customer accounts must be provisioned by an administrator.',
+                code='auth.customer_requires_provisioning',
+            )
     else:
         role = User.ROLE_DEVELOPER
 
