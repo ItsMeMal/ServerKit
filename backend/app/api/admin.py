@@ -1,7 +1,7 @@
 """Admin API endpoints for user management, settings, and audit logs."""
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 
 from app.api._query import PageQuery
 from flask_jwt_extended import get_jwt_identity
