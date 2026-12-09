@@ -188,6 +188,15 @@ class HostingAccountService:
             "/bin/false",
         )
 
+        if grp is None:
+            raise RuntimeError("POSIX group lookup is required for shared-hosting isolation")
+        try:
+            web_group = grp.getgrnam("www-data")
+        except KeyError as exc:
+            raise RuntimeError(
+                "The www-data group is required for isolated PHP-FPM and Nginx access"
+            ) from exc
+
         created_os_user = False
         try:
             cls._run([
@@ -200,13 +209,19 @@ class HostingAccountService:
             for directory in ("public_html", "logs", "tmp", "mail", "backups"):
                 path = os.path.join(home_dir, directory)
                 os.makedirs(path, mode=0o700, exist_ok=False)
-                os.chown(path, account_info.pw_uid, account_info.pw_gid)
-                os.chmod(path, 0o755 if directory == "public_html" else 0o700)
+                if directory == "public_html":
+                    # Nginx needs traversal/read access, but PHP workers from
+                    # other customer UIDs must not be able to enter this home.
+                    os.chown(path, account_info.pw_uid, web_group.gr_gid)
+                    os.chmod(path, 0o750)
+                else:
+                    os.chown(path, account_info.pw_uid, account_info.pw_gid)
+                    os.chmod(path, 0o700)
 
-            # The web server may traverse the home and read public web content,
-            # but cannot list the home or inspect the customer's private folders.
-            os.chown(home_dir, account_info.pw_uid, account_info.pw_gid)
-            os.chmod(home_dir, 0o711)
+            # Owner = customer; group execute = web server; no access for
+            # other customer UIDs. FPM pools run as the owning customer UID.
+            os.chown(home_dir, account_info.pw_uid, web_group.gr_gid)
+            os.chmod(home_dir, 0o710)
 
             quota_enforced = cls._apply_user_quota(username, home_dir, normalized)
             hosting_account = HostingAccount(
