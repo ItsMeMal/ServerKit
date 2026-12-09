@@ -356,8 +356,17 @@ def create_customer_database():
     db_user = _database_identifier(user.id, app.id, slug, username=True)
     password = ''.join(secrets.choice(string.ascii_letters + string.digits + "!@#$%^&*") for _ in range(24))
 
-    if ManagedDatabase.query_active().filter_by(engine=engine, host="localhost", name=db_name).first():
-        return jsonify({"error": "A database with this generated name already exists"}), 409
+    # A tracked tombstone may still hold the table's unique key, and an
+    # untracked server database must never be silently adopted by a customer.
+    if ManagedDatabase.query.filter_by(engine=engine, host="localhost", name=db_name).first():
+        return jsonify({"error": "A database with this generated name already exists or is reserved"}), 409
+    existing_names = (
+        DatabaseService.mysql_list_databases()
+        if engine == "mysql"
+        else DatabaseService.pg_list_databases()
+    )
+    if any(row.get("name") == db_name for row in existing_names):
+        return jsonify({"error": "A database with this generated name already exists on the server"}), 409
 
     created_user = False
     created_database = False
@@ -485,15 +494,16 @@ def delete_customer_database(database_id):
             return jsonify({"error": dropped.get("error") or "Could not drop database"}), 400
         DatabaseService.pg_drop_user(managed.admin_username)
 
+    engine = managed.engine
+    database_name = managed.name
     ManagedDatabaseService._delete_managed_policy(managed)
     db.session.delete(managed)
-    db.session.commit()
     AuditService.log(
         action="hosting.database.delete",
         user_id=user.id,
         target_type="managed_database",
         target_id=database_id,
-        details={"engine": managed.engine, "name": managed.name},
+        details={"engine": engine, "name": database_name},
     )
     db.session.commit()
     return jsonify({"success": True}), 200
