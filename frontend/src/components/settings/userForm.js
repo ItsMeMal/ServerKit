@@ -7,6 +7,9 @@ export const EMPTY_USER_FORM = Object.freeze({
     is_active: true,
     disk_quota_mb: 2048,
     inode_quota: 100000,
+    max_websites: 1,
+    max_databases: 2,
+    max_database_users: 2,
 });
 
 export function valuesForUser(user) {
@@ -20,6 +23,9 @@ export function valuesForUser(user) {
         is_active: user.is_active !== false,
         disk_quota_mb: user.hosting_account?.limits?.disk_quota_mb ?? EMPTY_USER_FORM.disk_quota_mb,
         inode_quota: user.hosting_account?.limits?.inode_quota ?? EMPTY_USER_FORM.inode_quota,
+        max_websites: user.hosting_account?.limits?.max_websites ?? EMPTY_USER_FORM.max_websites,
+        max_databases: user.hosting_account?.limits?.max_databases ?? EMPTY_USER_FORM.max_databases,
+        max_database_users: user.hosting_account?.limits?.max_database_users ?? EMPTY_USER_FORM.max_database_users,
     };
 }
 
@@ -38,7 +44,7 @@ export function validateUser(values, { isEditing = false } = {}) {
         if (!/^[a-z][a-z0-9_]{2,31}$/.test(values.username?.trim() || '')) {
             errors.username = 'Hosting usernames must be 3–32 lowercase letters, numbers, or underscores, starting with a letter';
         }
-        for (const field of ['disk_quota_mb', 'inode_quota']) {
+        for (const field of ['disk_quota_mb', 'inode_quota', 'max_websites', 'max_databases', 'max_database_users']) {
             const value = Number(values[field]);
             if (!Number.isInteger(value) || value < 0) {
                 errors[field] = 'Enter a non-negative whole number (0 = unlimited)';
@@ -60,6 +66,9 @@ export function userPayload(values, { permissions, includePermissions = false } 
         payload.hosting_limits = {
             disk_quota_mb: Number(values.disk_quota_mb),
             inode_quota: Number(values.inode_quota),
+            max_websites: Number(values.max_websites),
+            max_databases: Number(values.max_databases),
+            max_database_users: Number(values.max_database_users),
         };
     }
     if (includePermissions && values.role !== 'admin' && values.role !== 'customer') {
