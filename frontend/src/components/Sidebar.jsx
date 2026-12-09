@@ -369,7 +369,7 @@ const Sidebar = ({ mobileOpen = false, isMobile = false, onMobileClose = () => {
                     >
                         <Star size={14} aria-hidden="true" />
                     </a>
-                    <QuickCreate variant="header" />
+                    {user?.role !== 'customer' && <QuickCreate variant="header" />}
                 </div>
             )}
 
