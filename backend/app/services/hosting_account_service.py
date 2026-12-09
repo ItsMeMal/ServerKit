@@ -75,6 +75,22 @@ class HostingAccountService:
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError(f"{command[0]} timed out") from exc
 
+    @classmethod
+    def remove_linux_user(cls, username):
+        """Remove a just-provisioned hosting user and its home after DB rollback."""
+        if not isinstance(username, str) or not _USERNAME_RE.fullmatch(username):
+            raise ValueError("Invalid hosting username")
+        if pwd is not None:
+            try:
+                pwd.getpwnam(username)
+            except KeyError:
+                return False
+        userdel = shutil.which("userdel")
+        if not userdel:
+            raise RuntimeError("userdel is required to clean up a failed hosting provision")
+        cls._run([userdel, "--remove", username])
+        return True
+
     @staticmethod
     def _home_root():
         root = current_app.config.get("HOSTING_HOME_ROOT", "/home")
@@ -201,14 +217,12 @@ class HostingAccountService:
             return hosting_account
         except Exception:
             if created_os_user:
-                userdel = shutil.which("userdel")
-                if userdel:
-                    try:
-                        cls._run([userdel, "--remove", username])
-                    except RuntimeError:
-                        current_app.logger.exception(
-                            "Failed to clean up Linux user after failed hosting provisioning"
-                        )
+                try:
+                    cls.remove_linux_user(username)
+                except RuntimeError:
+                    current_app.logger.exception(
+                        "Failed to clean up Linux user after failed hosting provisioning"
+                    )
             raise
 
     @classmethod
