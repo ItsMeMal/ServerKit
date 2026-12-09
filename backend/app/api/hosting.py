@@ -4,15 +4,24 @@ Customers create PHP/static sites only. Document roots are derived from the
 HostingAccount home directory; request-supplied host paths are never trusted.
 """
 import os
-import pwd
 import re
 import shutil
+import secrets
+import string
 
-from flask import Blueprint, jsonify
+try:
+    import pwd
+except ImportError:
+    pwd = None
+
+from flask import Blueprint, current_app, jsonify
 from app import db
 from app.api._request import json_object
 from app.middleware.rbac import auth_required, get_current_user
-from app.models import Application, Domain
+from app.models import Application, Domain, ManagedDatabase
+from app.services.audit_service import AuditService
+from app.services.database_service import DatabaseService
+from app.services.managed_database_service import ManagedDatabaseService
 from app.services.php_service import PHPService
 from app.services.site_domain_service import SiteDomainService
 
@@ -169,6 +178,8 @@ def create_customer_site():
 
     try:
         os.makedirs(document_root, mode=0o755, exist_ok=False)
+        if pwd is None or not hasattr(os, 'chown'):
+            raise RuntimeError('Customer website provisioning requires a Linux host')
         account_info = pwd.getpwnam(account.unix_username)
         if app_type == "php":
             starter = "<?php\n// Your website is ready. Replace this file with your application.\n"
@@ -241,3 +252,248 @@ def republish_customer_site(site_id):
     if result.get("warning"):
         return jsonify({"success": False, "warning": result["warning"], "nginx": result.get("nginx")}), 400
     return jsonify({"success": True, "nginx": result.get("nginx"), "site": _site_payload(app)}), 200
+
+
+def _owned_hosting_app(user, site_id):
+    return Application.query_active().filter_by(
+        id=site_id,
+        user_id=user.id,
+        managed_by="host",
+    ).filter(Application.app_type.in_(("php", "static"))).first()
+
+
+def _database_identifier(user_id, site_id, slug, *, username=False):
+    clean_slug = re.sub(r"[^a-z0-9_]", "_", slug.lower()).strip("_") or "db"
+    if username:
+        # MySQL usernames are limited to 32 characters on supported versions.
+        return f"sk{user_id % 1000000:06d}_{site_id % 1000000:06d}_{clean_slug[:8]}"[:32]
+    return f"sk{user_id}_{site_id}_{clean_slug[:24]}"[:64]
+
+
+def _owned_managed_databases(user):
+    app_ids = [
+        row[0] for row in _customer_sites_query(user)
+        .with_entities(Application.id)
+        .all()
+    ]
+    if not app_ids:
+        return []
+    return (
+        ManagedDatabase.query_active()
+        .filter(ManagedDatabase.owner_application_id.in_(app_ids))
+        .filter(ManagedDatabase.engine.in_(("mysql", "postgresql")))
+        .order_by(ManagedDatabase.created_at.desc())
+        .all()
+    )
+
+
+@hosting_bp.route("/databases", methods=["GET"])
+@auth_required()
+def list_customer_databases():
+    user, account, error = _customer_context()
+    if error:
+        return error
+    apps = {
+        app.id: app.name
+        for app in _customer_sites_query(user).all()
+    }
+    rows = _owned_managed_databases(user)
+    return jsonify({
+        "databases": [
+            {
+                "id": row.id,
+                "engine": row.engine,
+                "name": row.name,
+                "username": row.admin_username,
+                "host": row.host,
+                "site_id": row.owner_application_id,
+                "site_name": apps.get(row.owner_application_id),
+                "has_password": bool(row.admin_secret_encrypted),
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ]
+    }), 200
+
+
+@hosting_bp.route("/databases", methods=["POST"])
+@auth_required()
+def create_customer_database():
+    user, account, error = _customer_context()
+    if error:
+        return error
+    data = json_object()
+    site_id = data.get("site_id")
+    slug = (data.get("name") or "").strip().lower()
+    engine = (data.get("engine") or "mysql").strip().lower()
+
+    if not isinstance(site_id, int):
+        return jsonify({"error": "site_id is required"}), 400
+    if not _SITE_SLUG_RE.fullmatch(slug):
+        return jsonify({"error": "Database name must be 1–32 lowercase letters, numbers, or hyphens"}), 400
+    if engine not in ("mysql", "postgresql"):
+        return jsonify({"error": "Only MySQL and PostgreSQL databases are supported"}), 400
+
+    app = _owned_hosting_app(user, site_id)
+    if app is None:
+        return jsonify({"error": "Website not found"}), 404
+
+    current = _owned_managed_databases(user)
+    db_limit = int(account.max_databases or 0)
+    user_limit = int(account.max_database_users or 0)
+    if db_limit and len(current) >= db_limit:
+        return jsonify({
+            "error": f"Database limit reached ({len(current)}/{db_limit})",
+            "code": "hosting_limit_reached",
+        }), 409
+    if user_limit and len(current) >= user_limit:
+        return jsonify({
+            "error": f"Database-user limit reached ({len(current)}/{user_limit})",
+            "code": "hosting_limit_reached",
+        }), 409
+
+    db_name = _database_identifier(user.id, app.id, slug)
+    db_user = _database_identifier(user.id, app.id, slug, username=True)
+    password = ''.join(secrets.choice(string.ascii_letters + string.digits + "!@#$%^&*") for _ in range(24))
+
+    if ManagedDatabase.query_active().filter_by(engine=engine, host="localhost", name=db_name).first():
+        return jsonify({"error": "A database with this generated name already exists"}), 409
+
+    created_user = False
+    created_database = False
+    try:
+        if engine == "mysql":
+            database_result = DatabaseService.mysql_create_database(db_name)
+            if not database_result.get("success"):
+                return jsonify({"error": database_result.get("error") or "Could not create MySQL database"}), 400
+            created_database = True
+            user_result = DatabaseService.mysql_create_user(db_user, password, "localhost")
+            if not user_result.get("success"):
+                raise RuntimeError(user_result.get("error") or "Could not create MySQL user")
+            created_user = True
+            grant_result = DatabaseService.mysql_grant_privileges(db_user, db_name, "ALL", "localhost")
+            if not grant_result.get("success"):
+                raise RuntimeError(grant_result.get("error") or "Could not grant database privileges")
+        else:
+            user_result = DatabaseService.pg_create_user(db_user, password)
+            if not user_result.get("success"):
+                raise RuntimeError(user_result.get("error") or "Could not create PostgreSQL user")
+            created_user = True
+            database_result = DatabaseService.pg_create_database(db_name, owner=db_user)
+            if not database_result.get("success"):
+                raise RuntimeError(database_result.get("error") or "Could not create PostgreSQL database")
+            created_database = True
+
+        managed = ManagedDatabaseService.record_provisioned(
+            engine,
+            db_name,
+            admin_username=db_user,
+            admin_secret=password,
+            owner_application_id=app.id,
+            workspace_id=app.workspace_id,
+        )
+        AuditService.log(
+            action="hosting.database.create",
+            user_id=user.id,
+            target_type="managed_database",
+            target_id=managed.id,
+            details={"engine": engine, "name": db_name, "site_id": app.id},
+        )
+        db.session.commit()
+        return jsonify({
+            "message": "Database created",
+            "database": {
+                "id": managed.id,
+                "engine": managed.engine,
+                "name": managed.name,
+                "username": db_user,
+                "host": managed.host,
+                "site_id": app.id,
+                "site_name": app.name,
+            },
+            "credentials": {
+                "host": managed.host,
+                "port": managed.effective_port(),
+                "database": db_name,
+                "username": db_user,
+                "password": password,
+            },
+        }), 201
+    except Exception as exc:
+        db.session.rollback()
+        if engine == "mysql":
+            if created_user:
+                DatabaseService.mysql_drop_user(db_user, "localhost")
+            if created_database:
+                DatabaseService.mysql_drop_database(db_name)
+        else:
+            if created_database:
+                DatabaseService.pg_drop_database(db_name)
+            if created_user:
+                DatabaseService.pg_drop_user(db_user)
+        current_app.logger.exception("Customer database provisioning failed")
+        return jsonify({"error": str(exc)}), 400
+
+
+@hosting_bp.route("/databases/<int:database_id>/credentials", methods=["POST"])
+@auth_required()
+def reveal_customer_database_credentials(database_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app_ids = [row[0] for row in _customer_sites_query(user).with_entities(Application.id).all()]
+    managed = ManagedDatabase.query_active().filter_by(id=database_id).first()
+    if managed is None or managed.owner_application_id not in app_ids:
+        return jsonify({"error": "Database not found"}), 404
+    password = managed.admin_secret
+    AuditService.log(
+        action="hosting.database.credentials_revealed",
+        user_id=user.id,
+        target_type="managed_database",
+        target_id=managed.id,
+        details={"engine": managed.engine, "name": managed.name},
+    )
+    db.session.commit()
+    return jsonify({
+        "host": managed.host,
+        "port": managed.effective_port(),
+        "database": managed.name,
+        "username": managed.admin_username,
+        "password": password,
+    }), 200
+
+
+@hosting_bp.route("/databases/<int:database_id>", methods=["DELETE"])
+@auth_required()
+def delete_customer_database(database_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app_ids = [row[0] for row in _customer_sites_query(user).with_entities(Application.id).all()]
+    managed = ManagedDatabase.query_active().filter_by(id=database_id).first()
+    if managed is None or managed.owner_application_id not in app_ids:
+        return jsonify({"error": "Database not found"}), 404
+
+    if managed.engine == "mysql":
+        dropped = DatabaseService.mysql_drop_database(managed.name)
+        if not dropped.get("success"):
+            return jsonify({"error": dropped.get("error") or "Could not drop database"}), 400
+        DatabaseService.mysql_drop_user(managed.admin_username, "localhost")
+    elif managed.engine == "postgresql":
+        dropped = DatabaseService.pg_drop_database(managed.name)
+        if not dropped.get("success"):
+            return jsonify({"error": dropped.get("error") or "Could not drop database"}), 400
+        DatabaseService.pg_drop_user(managed.admin_username)
+
+    ManagedDatabaseService._delete_managed_policy(managed)
+    db.session.delete(managed)
+    db.session.commit()
+    AuditService.log(
+        action="hosting.database.delete",
+        user_id=user.id,
+        target_type="managed_database",
+        target_id=database_id,
+        details={"engine": managed.engine, "name": managed.name},
+    )
+    db.session.commit()
+    return jsonify({"success": True}), 200
