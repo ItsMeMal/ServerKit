@@ -347,8 +347,17 @@ def upload_file():
         if not os.path.exists(parent):
             os.makedirs(parent)
 
-        # Save file
+        # Save file and attribute it to the hosting UID. The panel itself
+        # runs as root; without this chown, user quotas would not count uploads.
         file.save(full_path)
+        try:
+            FileService.apply_customer_ownership(full_path)
+        except Exception:
+            try:
+                os.remove(full_path)
+            except OSError:
+                pass
+            raise
 
         return jsonify({
             'success': True,
