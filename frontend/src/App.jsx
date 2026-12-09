@@ -100,8 +100,13 @@ function PrivateRoute({ children }) {
     }
 
     if (isAuthenticated && user?.role === 'customer') {
-        const customerPath = location.pathname === '/files' || location.pathname.startsWith('/files/');
-        if (!customerPath) return <Navigate to="/files" replace />;
+        const customerPath = (
+            location.pathname === '/hosting'
+            || location.pathname.startsWith('/hosting/')
+            || location.pathname === '/files'
+            || location.pathname.startsWith('/files/')
+        );
+        if (!customerPath) return <Navigate to="/hosting" replace />;
     }
     if (isAuthenticated) return children;
 
