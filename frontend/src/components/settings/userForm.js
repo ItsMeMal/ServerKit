@@ -5,6 +5,8 @@ export const EMPTY_USER_FORM = Object.freeze({
     confirmPassword: '',
     role: 'developer',
     is_active: true,
+    disk_quota_mb: 2048,
+    inode_quota: 100000,
 });
 
 export function valuesForUser(user) {
@@ -16,6 +18,8 @@ export function valuesForUser(user) {
         username: user.username || '',
         role: user.role || 'developer',
         is_active: user.is_active !== false,
+        disk_quota_mb: user.hosting_account?.limits?.disk_quota_mb ?? EMPTY_USER_FORM.disk_quota_mb,
+        inode_quota: user.hosting_account?.limits?.inode_quota ?? EMPTY_USER_FORM.inode_quota,
     };
 }
 
@@ -30,6 +34,14 @@ export function validateUser(values, { isEditing = false } = {}) {
     if (values.password && values.password !== values.confirmPassword) {
         errors.confirmPassword = 'Passwords do not match';
     }
+    if (values.role === 'customer') {
+        for (const field of ['disk_quota_mb', 'inode_quota']) {
+            const value = Number(values[field]);
+            if (!Number.isInteger(value) || value < 0) {
+                errors[field] = 'Enter a non-negative whole number (0 = unlimited)';
+            }
+        }
+    }
     return errors;
 }
 
@@ -41,6 +53,14 @@ export function userPayload(values, { permissions, includePermissions = false } 
         is_active: values.is_active,
     };
     if (values.password) payload.password = values.password;
-    if (includePermissions && values.role !== 'admin') payload.permissions = permissions;
+    if (values.role === 'customer') {
+        payload.hosting_limits = {
+            disk_quota_mb: Number(values.disk_quota_mb),
+            inode_quota: Number(values.inode_quota),
+        };
+    }
+    if (includePermissions && values.role !== 'admin' && values.role !== 'customer') {
+        payload.permissions = permissions;
+    }
     return payload;
 }
