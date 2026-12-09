@@ -27,6 +27,8 @@ from app.services.database_service import DatabaseService
 from app.services.managed_database_service import ManagedDatabaseService
 from app.services.php_service import PHPService
 from app.services.site_domain_service import SiteDomainService
+from app.services.ssl_service import SSLService, get_acme_contact, remember_acme_contact
+from app.services.nginx_service import NginxService
 
 hosting_bp = Blueprint("hosting", __name__)
 _SITE_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$")
@@ -48,7 +50,12 @@ def _customer_context():
 
 
 def _site_payload(app):
-    domains = Domain.query_active().filter_by(application_id=app.id).all()
+    domains = (
+        Domain.query_active()
+        .filter_by(application_id=app.id)
+        .order_by(Domain.is_primary.desc(), Domain.id.asc())
+        .all()
+    )
     first_domain = domains[0] if domains else None
     base = SiteDomainService.covering_base(first_domain.name) if first_domain else None
     ssl_enabled = bool(first_domain and (
@@ -287,6 +294,188 @@ def republish_customer_site(site_id):
     if result.get("warning"):
         return jsonify({"success": False, "warning": result["warning"], "nginx": result.get("nginx")}), 400
     return jsonify({"success": True, "nginx": result.get("nginx"), "site": _site_payload(app)}), 200
+
+
+def _validate_customer_domain_name(raw_name):
+    from app.api.domains import validate_and_sanitize_domain
+    return validate_and_sanitize_domain(raw_name)
+
+
+def _owned_customer_domain(app, domain_id):
+    return Domain.query_active().filter_by(
+        id=domain_id,
+        application_id=app.id,
+    ).first()
+
+
+@hosting_bp.route("/sites/<int:site_id>/domains", methods=["POST"])
+@auth_required()
+def add_customer_domain(site_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app = _owned_hosting_app(user, site_id)
+    if app is None:
+        return jsonify({"error": "Website not found"}), 404
+
+    data = json_object()
+    name, validation_error = _validate_customer_domain_name(data.get("name"))
+    if validation_error:
+        return jsonify({"error": validation_error}), 400
+    if Domain.query_active().filter_by(name=name).first():
+        return jsonify({"error": "This domain is already attached to a website"}), 409
+
+    is_primary = not bool(Domain.query_active().filter_by(application_id=app.id).first())
+    domain = Domain(
+        name=name,
+        is_primary=is_primary,
+        application_id=app.id,
+        ssl_enabled=False,
+        ssl_auto_renew=True,
+    )
+    db.session.add(domain)
+    db.session.commit()
+
+    published = SiteDomainService.write_app_vhost(app)
+    warning = published.get("warning")
+    AuditService.log(
+        action="hosting.domain.create",
+        user_id=user.id,
+        target_type="domain",
+        target_id=domain.id,
+        details={"domain": name, "site_id": app.id},
+    )
+    db.session.commit()
+
+    try:
+        server_ip = SiteDomainService.server_ip()
+    except Exception:
+        server_ip = None
+    return jsonify({
+        "message": "Domain added",
+        "domain": domain.to_dict(),
+        "nginx": published.get("nginx"),
+        "warning": warning,
+        "dns_record": {"type": "A", "name": name, "value": server_ip} if server_ip else None,
+    }), 201
+
+
+@hosting_bp.route("/sites/<int:site_id>/domains/<int:domain_id>", methods=["DELETE"])
+@auth_required()
+def delete_customer_domain(site_id, domain_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app = _owned_hosting_app(user, site_id)
+    if app is None:
+        return jsonify({"error": "Website not found"}), 404
+    domain = _owned_customer_domain(app, domain_id)
+    if domain is None:
+        return jsonify({"error": "Domain not found"}), 404
+
+    name = domain.name
+    domain.soft_delete(user_id=user.id)
+    db.session.commit()
+    remaining = Domain.query_active().filter_by(application_id=app.id).count()
+    if remaining:
+        published = SiteDomainService.write_app_vhost(app)
+    else:
+        NginxService.disable_site(app.name)
+        published = {"nginx": NginxService.delete_site(app.name), "warning": None}
+
+    AuditService.log(
+        action="hosting.domain.delete",
+        user_id=user.id,
+        target_type="domain",
+        target_id=domain_id,
+        details={"domain": name, "site_id": app.id},
+    )
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "warning": published.get("warning"),
+        "nginx": published.get("nginx"),
+    }), 200
+
+
+@hosting_bp.route("/sites/<int:site_id>/domains/<int:domain_id>/ssl/enable", methods=["POST"])
+@auth_required()
+def enable_customer_domain_ssl(site_id, domain_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app = _owned_hosting_app(user, site_id)
+    if app is None:
+        return jsonify({"error": "Website not found"}), 404
+    domain = _owned_customer_domain(app, domain_id)
+    if domain is None:
+        return jsonify({"error": "Domain not found"}), 404
+
+    base = SiteDomainService.covering_base(domain.name)
+    if base and SiteDomainService.https_enabled(base):
+        return jsonify({
+            "message": "SSL is already covered by the managed wildcard certificate",
+            "domain": domain.to_dict(),
+        }), 200
+
+    data = json_object()
+    email = get_acme_contact(data.get("email"))
+    if not email:
+        return jsonify({"error": "An email address is required for Let's Encrypt. Set a default ACME contact in panel settings or provide one here."}), 400
+
+    result = SSLService.obtain_certificate(domains=[domain.name], email=email, use_nginx=True)
+    if not result.get("success"):
+        return jsonify({"error": result.get("error") or "Could not issue the certificate"}), 400
+
+    ssl_error = SiteDomainService.enable_domain_ssl(
+        app, domain, result["certificate_path"], result["private_key_path"]
+    )
+    if ssl_error:
+        return jsonify({"error": ssl_error}), 400
+    remember_acme_contact(data.get("email"), user_id=user.id)
+    AuditService.log(
+        action="hosting.domain.ssl.enable",
+        user_id=user.id,
+        target_type="domain",
+        target_id=domain.id,
+        details={"domain": domain.name},
+    )
+    db.session.commit()
+    return jsonify({
+        "message": "SSL enabled",
+        "domain": domain.to_dict(),
+    }), 200
+
+
+@hosting_bp.route("/sites/<int:site_id>/domains/<int:domain_id>/ssl/disable", methods=["POST"])
+@auth_required()
+def disable_customer_domain_ssl(site_id, domain_id):
+    user, account, error = _customer_context()
+    if error:
+        return error
+    app = _owned_hosting_app(user, site_id)
+    if app is None:
+        return jsonify({"error": "Website not found"}), 404
+    domain = _owned_customer_domain(app, domain_id)
+    if domain is None:
+        return jsonify({"error": "Domain not found"}), 404
+
+    domain.ssl_enabled = False
+    db.session.commit()
+    published = SiteDomainService.write_app_vhost(app)
+    AuditService.log(
+        action="hosting.domain.ssl.disable",
+        user_id=user.id,
+        target_type="domain",
+        target_id=domain.id,
+        details={"domain": domain.name},
+    )
+    db.session.commit()
+    return jsonify({
+        "message": "SSL disabled",
+        "warning": published.get("warning"),
+        "domain": domain.to_dict(),
+    }), 200
 
 
 def _owned_hosting_app(user, site_id):
