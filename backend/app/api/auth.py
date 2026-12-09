@@ -623,6 +623,11 @@ def update_current_user():
             if not isinstance(auth_time, (int, float)) or time.time() - auth_time > 300:
                 raise PermissionDeniedError('Sign in again before setting a password')
 
+    if user.is_customer and 'username' in data and data['username'] != user.username:
+        raise PermissionDeniedError(
+            'Your hosting username is fixed because it owns your Linux account and home directory.'
+        )
+
     if 'username' in data:
         existing = User.query.filter_by(username=data['username']).first()
         if existing and existing.id != user.id:
