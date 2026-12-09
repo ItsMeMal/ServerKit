@@ -372,6 +372,8 @@ def delete_customer_domain(site_id, domain_id):
     domain = _owned_customer_domain(app, domain_id)
     if domain is None:
         return jsonify({"error": "Domain not found"}), 404
+    if domain.is_primary:
+        return jsonify({"error": "The primary managed subdomain is reserved for this website and cannot be removed"}), 409
 
     name = domain.name
     domain.soft_delete(user_id=user.id)
