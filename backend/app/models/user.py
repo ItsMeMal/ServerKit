@@ -199,8 +199,8 @@ class User(JsonColumnMixin, db.Model):
 
     @property
     def is_viewer(self):
-        """Check if user has viewer role or higher (all roles)."""
-        return self.role in self.VALID_ROLES
+        """Check whether the user has an operator-panel role."""
+        return self.role in (self.ROLE_ADMIN, self.ROLE_DEVELOPER, self.ROLE_VIEWER)
 
     def has_role(self, *roles):
         """Check if user has any of the specified roles."""
