@@ -141,6 +141,10 @@ def update_user(user_id):
         changes['email'] = {'old': user.email, 'new': data['email']}
         user.email = data['email']
 
+    # A Linux-backed hosting account cannot be renamed through the generic user editor.
+    if user.is_customer and 'username' in data and data['username'] != user.username:
+        return jsonify({'error': 'Customer usernames are tied to their Linux account and cannot be changed here'}), 409
+
     # Update username
     if 'username' in data and data['username'] != user.username:
         existing = User.query.filter_by(username=data['username']).first()
@@ -148,6 +152,14 @@ def update_user(user_id):
             return jsonify({'error': 'Username already taken'}), 409
         changes['username'] = {'old': user.username, 'new': data['username']}
         user.username = data['username']
+
+    # Customer accounts cannot be converted to staff roles until their Linux
+    # account has been explicitly deprovisioned.
+    if user.is_customer and data.get('role', user.role) != User.ROLE_CUSTOMER:
+        return jsonify({'error': 'Deprovision the hosting account before changing this user to a staff role'}), 409
+
+    if data.get('role') == User.ROLE_CUSTOMER and user.hosting_account is None and 'hosting_limits' not in data:
+        return jsonify({'error': 'hosting_limits is required when converting a user to a customer'}), 400
 
     # Update role
     if 'role' in data and data['role'] != user.role:
@@ -197,6 +209,25 @@ def update_user(user_id):
             details={'username': user.username}
         )
 
+    # Create a hosting account when converting an existing staff account to a customer.
+    if user.is_customer and user.hosting_account is None:
+        try:
+            db.session.flush()
+            HostingAccountService.create_for_user(user, data.get('hosting_limits'))
+            changes['hosting_account'] = 'created'
+        except (ValueError, RuntimeError) as exc:
+            db.session.rollback()
+            return jsonify({'error': str(exc)}), 400
+
+    # A quota change is applied to the Linux user before the DB values are committed.
+    if user.is_customer and 'hosting_limits' in data and user.hosting_account is not None:
+        try:
+            HostingAccountService.update_limits(user.hosting_account, data['hosting_limits'])
+            changes['hosting_limits'] = 'updated'
+        except (ValueError, RuntimeError) as exc:
+            db.session.rollback()
+            return jsonify({'error': str(exc)}), 400
+
     db.session.commit()
 
     # Log the update
@@ -234,6 +265,11 @@ def delete_user(user_id):
         admin_count = User.query.filter_by(role=User.ROLE_ADMIN).count()
         if admin_count <= 1:
             return jsonify({'error': 'Cannot delete the last admin'}), 400
+
+    if user.hosting_account is not None:
+        return jsonify({
+            'error': 'This user owns a Linux hosting account. Suspend or deprovision the hosting account before deleting the customer.'
+        }), 409
 
     # Applications never ride a user delete — see applications_owned_by for
     # why tombstoned rows block too.
