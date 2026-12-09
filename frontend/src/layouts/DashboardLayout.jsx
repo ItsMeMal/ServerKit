@@ -27,6 +27,7 @@ import { WalkthroughProvider } from '../contexts/WalkthroughContext';
 import { ShellDockProvider } from '../contexts/ShellDockContext';
 import WalkthroughHub from '../components/WalkthroughHub';
 import GlobalStatusBar from '../components/GlobalStatusBar';
+import { useAuth } from '../contexts/useAuth.js';
 
 // The Automations extension (tramo) contributes /automations/edit/:slug with
 // layout:'full', so it's picked up dynamically via fullPagePaths below.
@@ -35,6 +36,8 @@ const FULL_PAGE_ROUTES = ['/files'];
 const DashboardLayout = () => {
     const { t } = useTranslation();
     const location = useLocation();
+    const { user } = useAuth();
+    const isCustomer = user?.role === 'customer';
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
     // Matches the sidebar's $breakpoint-md (768px). Below it the persistent
@@ -102,8 +105,8 @@ const DashboardLayout = () => {
     // (Sidebar, CommandPalette, ExtensionRoutes, PageTitleUpdater) all
     // pick up the result via useContributions().
     useEffect(() => {
-        ensureContributions();
-    }, []);
+        if (!isCustomer) ensureContributions();
+    }, [isCustomer]);
 
     // The sidebar "+" (QuickCreate) opens the palette. It lives outside this
     // component's state, so it asks via a window event rather than prop
@@ -124,7 +127,7 @@ const DashboardLayout = () => {
             <ShellDockProvider>
             <ManagedProfileProvider>
             <div className="dashboard-layout">
-                <StagingBanner />
+                {!isCustomer && <StagingBanner />}
                 <MobileTopBar navOpen={navOpen} onToggle={() => setNavOpen(prev => !prev)} />
                 <Sidebar
                     mobileOpen={navOpen}
@@ -142,12 +145,12 @@ const DashboardLayout = () => {
                     {!isFullPageRoute && <SystemNotices />}
                     <ManagedOutlet pathname={location.pathname} isFullPageRoute={isFullPageRoute} />
                 </main>
-                <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
-                <OperationsDock hideLauncher statusbarMode />
-                <WalkthroughHub hideLauncher statusbarMode />
-                <AIAssistant hideLauncher />
-                <GlobalStatusBar onOpenPalette={() => setPaletteOpen(true)} />
-                <PluginLoader api={api} />
+                {!isCustomer && <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
+                {!isCustomer && <OperationsDock hideLauncher statusbarMode />}
+                {!isCustomer && <WalkthroughHub hideLauncher statusbarMode />}
+                {!isCustomer && <AIAssistant hideLauncher />}
+                {!isCustomer && <GlobalStatusBar onOpenPalette={() => setPaletteOpen(true)} />}
+                {!isCustomer && <PluginLoader api={api} />}
             </div>
             </ManagedProfileProvider>
             </ShellDockProvider>
