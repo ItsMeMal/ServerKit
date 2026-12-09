@@ -55,15 +55,19 @@ const QUICK_ACCESS_AGENT = {
     ],
 };
 
-export default function useFileTargets({ target, isRemote, t }) {
+export default function useFileTargets({ target, isRemote, t, isCustomer = false, username = '' }) {
     // The "S3 bucket" target is offered only when an S3-compatible backup
     // destination is configured (Connections → Storage, or the Backups page).
     const [s3Available, setS3Available] = useState(false);
     const s3Options = useMemo(
-        () => (s3Available ? [{ value: 's3', label: t('app.fileManager.s3Bucket', 'S3 bucket') }] : []),
-        [s3Available, t],
+        () => (s3Available && !isCustomer ? [{ value: 's3', label: t('app.fileManager.s3Bucket', 'S3 bucket') }] : []),
+        [s3Available, isCustomer, t],
     );
     useEffect(() => {
+        if (isCustomer) {
+            setS3Available(false);
+            return undefined;
+        }
         let cancelled = false;
         api.getStorageConfig()
             .then((c) => {
@@ -75,12 +79,13 @@ export default function useFileTargets({ target, isRemote, t }) {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [isCustomer]);
 
     // The "Stack" quick link tracks the panel's real install dir (custom
     // SERVERKIT_DIR installs aren't at /opt/serverkit).
     const [panelInstallDir, setPanelInstallDir] = useState('/opt/serverkit');
     useEffect(() => {
+        if (isCustomer) return undefined;
         let cancelled = false;
         api.getVersion()
             .then((v) => {
@@ -90,7 +95,7 @@ export default function useFileTargets({ target, isRemote, t }) {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [isCustomer]);
 
     // Per-target rail: agents get their OS's set (unknown os_type — an agent
     // predating sysinfo reporting — is treated as linux, the historical
@@ -98,6 +103,14 @@ export default function useFileTargets({ target, isRemote, t }) {
     // installer convention when the agent sent one (system_info footprint);
     // the local host gets the panel set with the resolved Stack dir.
     const quickAccess = useMemo(() => {
+        if (isCustomer) {
+            return [{
+                labelKey: 'app.fileManager.home',
+                label: 'Home',
+                path: `/home/${username}`,
+                icon: Home,
+            }];
+        }
         if (isRemote) {
             const os = (target.os_type || 'linux').toLowerCase();
             const rail = QUICK_ACCESS_AGENT[os] || QUICK_ACCESS_AGENT.linux;
@@ -114,7 +127,7 @@ export default function useFileTargets({ target, isRemote, t }) {
             });
         }
         return QUICK_ACCESS.map((q) => (q.label === 'Stack' ? { ...q, path: panelInstallDir } : q));
-    }, [isRemote, target.os_type, target.agentConfigDir, panelInstallDir]);
+    }, [isCustomer, username, isRemote, target.os_type, target.agentConfigDir, panelInstallDir]);
 
     return { s3Options, quickAccess };
 }
