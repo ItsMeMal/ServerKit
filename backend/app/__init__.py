@@ -104,23 +104,30 @@ def create_app(config_name=None):
     # operator account. Deny every operator API by default, including legacy
     # endpoints protected only by @jwt_required(). Add a route here only after
     # its ownership checks and per-account quota enforcement are implemented.
-    from flask import jsonify, request
+    from flask import g, jsonify, request
     from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
 
     @app.before_request
     def restrict_customer_api_surface():
         if not request.path.startswith("/api/v1/"):
             return None
-        verify_jwt_in_request(optional=True)
-        identity = get_jwt_identity()
-        if identity is None:
-            return None
-        try:
-            user_id = int(identity)
-        except (TypeError, ValueError):
-            return None
-        from app.models import User
-        user = db.session.get(User, user_id)
+
+        # API-key authentication runs earlier in the request pipeline. Honor
+        # that identity before looking for a JWT; otherwise customer API keys
+        # could skip the customer API allowlist entirely.
+        user = getattr(g, "api_key_user", None)
+        if user is None:
+            verify_jwt_in_request(optional=True)
+            identity = get_jwt_identity()
+            if identity is None:
+                return None
+            try:
+                user_id = int(identity)
+            except (TypeError, ValueError):
+                return None
+            from app.models import User
+            user = db.session.get(User, user_id)
+
         if user is None or not user.is_customer:
             return None
         if not user.is_active:
