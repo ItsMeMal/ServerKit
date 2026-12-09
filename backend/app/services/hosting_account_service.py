@@ -17,7 +17,7 @@ from app import db
 from app.models import HostingAccount
 
 _USERNAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,31}$")
-_SUPPORTED_LIMITS = {"disk_quota_mb", "inode_quota"}
+_SUPPORTED_LIMITS = {"disk_quota_mb", "inode_quota", "max_websites"}
 
 
 class HostingAccountService:
@@ -41,6 +41,10 @@ class HostingAccountService:
             try:
                 number = int(value)
             except (TypeError, ValueError):
+                raise ValueError(f"{field} must be a non-negative integer")
+            if isinstance(value, float) and not value.is_integer():
+                raise ValueError(f"{field} must be a non-negative integer")
+            if isinstance(value, str) and value.strip() != str(number):
                 raise ValueError(f"{field} must be a non-negative integer")
             if number < 0:
                 raise ValueError(f"{field} cannot be negative")
