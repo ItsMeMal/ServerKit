@@ -136,6 +136,7 @@ CORE_BLUEPRINTS: tuple[BlueprintSpec, ...] = (
     BlueprintSpec('app.api.runs', 'runs_bp', '/api/v1/runs'),
     BlueprintSpec('app.api.templates', 'templates_bp', '/api/v1/templates'),
     BlueprintSpec('app.api.files', 'files_bp', '/api/v1/files'),
+    BlueprintSpec('app.api.hosting', 'hosting_bp', '/api/v1/hosting'),
     BlueprintSpec('app.api.firewall', 'firewall_bp', '/api/v1/firewall'),
     BlueprintSpec('app.api.git', 'git_bp', '/api/v1/git'),
     BlueprintSpec('app.api.security', 'security_bp', '/api/v1/security'),
