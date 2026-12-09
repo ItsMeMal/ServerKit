@@ -177,6 +177,56 @@ const UserModal = ({ user, onSave, onClose }) => {
                                         />
                                     </FormField>
                                 </FormRow>
+                                <FormRow>
+                                    <FormField
+                                        label={t('app.userModal.maxWebsites', 'Max websites')}
+                                        htmlFor="maxWebsites"
+                                        required
+                                        error={form.getFieldError('max_websites')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_websites')}
+                                            id="maxWebsites"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.maxDatabases', 'Max databases')}
+                                        htmlFor="maxDatabases"
+                                        required
+                                        error={form.getFieldError('max_databases')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_databases')}
+                                            id="maxDatabases"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.maxDatabaseUsers', 'Max database users')}
+                                        htmlFor="maxDatabaseUsers"
+                                        required
+                                        error={form.getFieldError('max_database_users')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_database_users')}
+                                            id="maxDatabaseUsers"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                </FormRow>
+                                <span className="form-help">
+                                    {t('app.userModal.zeroMeansUnlimited', '0 = unlimited. Website and database counts are checked by the hosting API.')}
+                                </span>
                                 <span className="form-help">
                                     {t('app.userModal.hardFilesystemQuotaOnly', '0 = unlimited. Disk and inode limits are enforced by Linux user quotas. The /home filesystem must already have user quotas enabled.')}
                                 </span>
