@@ -18,9 +18,8 @@ def upgrade():
             sa.Integer(),
             sa.ForeignKey("users.id", ondelete="CASCADE"),
             nullable=False,
-            unique=True,
         ),
-        sa.Column("unix_username", sa.String(32), nullable=False, unique=True),
+        sa.Column("unix_username", sa.String(32), nullable=False),
         sa.Column("home_dir", sa.String(512), nullable=False, unique=True),
         sa.Column("status", sa.String(24), nullable=False, server_default="active"),
         sa.Column("disk_quota_mb", sa.Integer(), nullable=False, server_default="0"),
@@ -47,8 +46,8 @@ def upgrade():
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
     )
-    op.create_index("ix_hosting_accounts_user_id", "hosting_accounts", ["user_id"])
-    op.create_index("ix_hosting_accounts_unix_username", "hosting_accounts", ["unix_username"])
+    op.create_index("ix_hosting_accounts_user_id", "hosting_accounts", ["user_id"], unique=True)
+    op.create_index("ix_hosting_accounts_unix_username", "hosting_accounts", ["unix_username"], unique=True)
     op.create_index("ix_hosting_accounts_status", "hosting_accounts", ["status"])
 
 
