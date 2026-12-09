@@ -105,6 +105,9 @@ def test_customer_disk_usage_reports_account_quota_not_host_mount(customer_home)
     "/api/v1/files/upload",
     "/api/v1/auth/me",
     "/api/v1/auth/logout",
+    "/api/v1/hosting/sites",
+    "/api/v1/hosting/sites/12/publish",
+    "/api/v1/hosting/php-versions",
 ])
 def test_customer_api_allowlist_contains_only_customer_surfaces(path):
     assert customer_api_path_allowed(path)
@@ -119,6 +122,7 @@ def test_customer_api_allowlist_contains_only_customer_surfaces(path):
     "/api/v1/databases/mysql",
     "/api/v1/marketplace/registry",
     "/api/v1/files/s3/browse",
+    "/api/v1/hosting-admin/sites",
 ])
 def test_customer_api_allowlist_rejects_operator_surfaces(path):
     assert not customer_api_path_allowed(path)
