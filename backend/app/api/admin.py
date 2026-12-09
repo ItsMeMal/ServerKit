@@ -15,6 +15,7 @@ from app.services.permission_service import PermissionService
 from app.utils.domain import detect_request_domain, canonical_origin, is_valid_canonical_domain
 from app.exceptions import not_found
 from app.api._request import json_object
+from app.services.hosting_account_service import HostingAccountService
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -47,6 +48,7 @@ def create_user():
     username = data.get('username')
     password = data.get('password')
     role = data.get('role', User.ROLE_DEVELOPER)
+    hosting_limits = data.get('hosting_limits')
 
     if not all([email, username, password]):
         return jsonify({'error': 'Missing required fields: email, username, password'}), 400
@@ -63,6 +65,11 @@ def create_user():
     if len(password) < 8:
         return jsonify({'error': 'Password must be at least 8 characters'}), 400
 
+    if role == User.ROLE_CUSTOMER and hosting_limits is None:
+        return jsonify({'error': 'hosting_limits is required when creating a customer account'}), 400
+    if role != User.ROLE_CUSTOMER and hosting_limits is not None:
+        return jsonify({'error': 'hosting_limits can only be supplied for a customer account'}), 400
+
     user = User(
         email=email,
         username=username,
@@ -73,14 +80,24 @@ def create_user():
     user.set_password(password)
 
     db.session.add(user)
-    db.session.commit()
+    try:
+        db.session.flush()
+        if role == User.ROLE_CUSTOMER:
+            HostingAccountService.create_for_user(user, hosting_limits)
+        db.session.commit()
+    except (ValueError, RuntimeError) as exc:
+        db.session.rollback()
+        return jsonify({'error': str(exc)}), 400
+    except Exception:
+        db.session.rollback()
+        raise
 
     # Log the action
     AuditService.log_user_action(
         action=AuditLog.ACTION_USER_CREATE,
         user_id=current_user_id,
         target_user_id=user.id,
-        details={'username': username, 'role': role}
+        details={'username': username, 'role': role, 'hosting_account': role == User.ROLE_CUSTOMER}
     )
     db.session.commit()
 
