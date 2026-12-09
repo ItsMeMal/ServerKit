@@ -17,7 +17,7 @@ from app import db
 from app.models import HostingAccount
 
 _USERNAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,31}$")
-_SUPPORTED_LIMITS = {"disk_quota_mb", "inode_quota", "max_websites"}
+_SUPPORTED_LIMITS = {"disk_quota_mb", "inode_quota", "max_websites", "max_databases", "max_database_users"}
 
 
 class HostingAccountService:
