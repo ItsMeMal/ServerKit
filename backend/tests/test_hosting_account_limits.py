@@ -26,6 +26,17 @@ def test_hosting_limits_accept_disk_and_inode_quotas():
     assert limits["inode_quota"] == 100000
 
 
+def test_hosting_limits_accept_website_and_database_counts():
+    limits = HostingAccountService.validate_limits({
+        "max_websites": 3,
+        "max_databases": 5,
+        "max_database_users": 5,
+    })
+    assert limits["max_websites"] == 3
+    assert limits["max_databases"] == 5
+    assert limits["max_database_users"] == 5
+
+
 @pytest.mark.parametrize("bad_limits", [
     {"cpu_limit_cores": 1},
     {"memory_limit_mb": 512},
@@ -111,6 +122,8 @@ def test_customer_disk_usage_reports_account_quota_not_host_mount(customer_home)
     "/api/v1/hosting/php-versions",
     "/api/v1/hosting/databases",
     "/api/v1/hosting/databases/12/credentials",
+    "/api/v1/hosting/sites/12/domains",
+    "/api/v1/hosting/sites/12/domains/7/ssl/enable",
 ])
 def test_customer_api_allowlist_contains_only_customer_surfaces(path):
     assert customer_api_path_allowed(path)
