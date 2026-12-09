@@ -3,6 +3,7 @@
 Customers create PHP/static sites only. Document roots are derived from the
 HostingAccount home directory; request-supplied host paths are never trusted.
 """
+import hashlib
 import os
 import re
 import shutil
@@ -299,9 +300,11 @@ def _owned_hosting_app(user, site_id):
 def _database_identifier(user_id, site_id, slug, *, username=False):
     clean_slug = re.sub(r"[^a-z0-9_]", "_", slug.lower()).strip("_") or "db"
     if username:
-        # MySQL usernames are limited to 32 characters on supported versions.
-        return f"sk{user_id % 1000000:06d}_{site_id % 1000000:06d}_{clean_slug[:8]}"[:32]
-    return f"sk{user_id}_{site_id}_{clean_slug[:24]}"[:64]
+        # MySQL usernames are limited to 32 characters. A digest prevents two
+        # database labels sharing an 8-character prefix from reusing a login.
+        digest = hashlib.sha256(slug.lower().encode("utf-8")).hexdigest()[:8]
+        return f"sk{user_id % 1000000:06d}_{site_id % 1000000:06d}_{digest}"[:32]
+    return f"sk{user_id}_{site_id}_{clean_slug[:24]}"[:63]
 
 
 def _owned_managed_databases(user):
@@ -401,6 +404,18 @@ def create_customer_database():
     )
     if any(row.get("name") == db_name for row in existing_names):
         return jsonify({"error": "A database with this generated name already exists on the server"}), 409
+
+    existing_users = (
+        DatabaseService.mysql_list_users()
+        if engine == "mysql"
+        else DatabaseService.pg_list_users()
+    )
+    if any(
+        row.get("user") == db_user
+        and (engine != "mysql" or row.get("host", "localhost") == "localhost")
+        for row in existing_users
+    ):
+        return jsonify({"error": "The generated database login already exists or is reserved"}), 409
 
     created_user = False
     created_database = False
@@ -521,12 +536,16 @@ def delete_customer_database(database_id):
         dropped = DatabaseService.mysql_drop_database(managed.name)
         if not dropped.get("success"):
             return jsonify({"error": dropped.get("error") or "Could not drop database"}), 400
-        DatabaseService.mysql_drop_user(managed.admin_username, "localhost")
+        user_dropped = DatabaseService.mysql_drop_user(managed.admin_username, "localhost")
+        if not user_dropped.get("success"):
+            return jsonify({"error": user_dropped.get("error") or "Database was dropped but its login could not be removed. Retry deletion."}), 400
     elif managed.engine == "postgresql":
         dropped = DatabaseService.pg_drop_database(managed.name)
         if not dropped.get("success"):
             return jsonify({"error": dropped.get("error") or "Could not drop database"}), 400
-        DatabaseService.pg_drop_user(managed.admin_username)
+        user_dropped = DatabaseService.pg_drop_user(managed.admin_username)
+        if not user_dropped.get("success"):
+            return jsonify({"error": user_dropped.get("error") or "Database was dropped but its login could not be removed. Retry deletion."}), 400
 
     engine = managed.engine
     database_name = managed.name
