@@ -20,3 +20,27 @@ export async function publishHostingSite(siteId) {
         method: 'POST',
     });
 }
+
+
+export async function getHostingDatabases() {
+    return this.request('/hosting/databases');
+}
+
+export async function createHostingDatabase(data) {
+    return this.request('/hosting/databases', {
+        method: 'POST',
+        body: data,
+    });
+}
+
+export async function revealHostingDatabaseCredentials(databaseId) {
+    return this.request(`/hosting/databases/${databaseId}/credentials`, {
+        method: 'POST',
+    });
+}
+
+export async function deleteHostingDatabase(databaseId) {
+    return this.request(`/hosting/databases/${databaseId}`, {
+        method: 'DELETE',
+    });
+}
