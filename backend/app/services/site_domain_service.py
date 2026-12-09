@@ -517,8 +517,22 @@ class SiteDomainService:
         if t == 'php':
             if not app.root_path:
                 return None, 'php app has no root path to serve.'
+            php_version = getattr(app, 'php_version', None) or '8.2'
+            # Customer-owned shared-hosting sites run through a dedicated FPM
+            # pool under their Unix UID, never the shared www-data pool.
+            from app.models.user import User
+            owner = User.query.get(getattr(app, 'user_id', None))
+            if owner is not None and owner.is_customer:
+                upstream = f'unix:/run/php/php{php_version}-fpm-sk{app.id}.sock'
+                return dict(
+                    base,
+                    app_type='php',
+                    root_path=app.root_path,
+                    php_version=php_version,
+                    upstream=upstream,
+                ), None
             return dict(base, app_type='php', root_path=app.root_path,
-                        php_version=(getattr(app, 'php_version', None) or '8.2')), None
+                        php_version=php_version), None
         if t == 'static':
             if not app.root_path:
                 return None, 'static app has no root path to serve.'
