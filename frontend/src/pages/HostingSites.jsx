@@ -285,13 +285,16 @@ const HostingSites = () => {
                                     <span className="hosting-site__status">{site.status}</span>
                                     <div className="hosting-site__domains">
                                         {(site.domains || []).map((domain) => {
-                                            const href = `${domain.ssl_enabled ? 'https' : 'http'}://${domain.name}`;
+                                            const effectiveSsl = domain.effective_ssl ?? domain.ssl_enabled;
+                                            const href = `${effectiveSsl ? 'https' : 'http'}://${domain.name}`;
                                             return (
                                                 <div className="hosting-site__domain-item" key={domain.id}>
                                                     <a href={href} target="_blank" rel="noreferrer">
                                                         {domain.name} <ExternalLink size={12} />
                                                     </a>
+                                                    {domain.is_primary && <span className="hosting-site__primary">Managed</span>}
                                                     {domain.ssl_enabled && <span className="hosting-site__ssl">SSL</span>}
+                                                    {!domain.ssl_enabled && domain.wildcard_ssl && <span className="hosting-site__ssl">Wildcard SSL</span>}
                                                     {!domain.is_primary && (
                                                         <Button
                                                             size="sm"
@@ -313,7 +316,7 @@ const HostingSites = () => {
                                                         >
                                                             SSL on
                                                         </Button>
-                                                    ) : (
+                                                    ) : !domain.wildcard_ssl && (
                                                         <Button
                                                             size="sm"
                                                             variant="ghost"
