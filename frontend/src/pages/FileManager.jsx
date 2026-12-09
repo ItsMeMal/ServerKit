@@ -32,10 +32,13 @@ import { useTranslation } from 'react-i18next';
 import { useTopbarActions, useTopbarChrome } from '@/hooks/useTopbarActions';
 import FileSearchField from '../components/file-manager/FileSearchField';
 import { useStableHandler } from '@/hooks/useStableHandler';
+import { useAuth } from '../contexts/useAuth.js';
 
 function FileManager() {
     const { t } = useTranslation();
     const navigate = useNavigate();
+    const { user } = useAuth();
+    const isCustomer = user?.role === 'customer';
 
     // ─── target ──────────────────────────────────────────
     // Local panel host by default. Switching to an agent re-routes the
@@ -50,7 +53,7 @@ function FileManager() {
         errorMessage: t('app.fileManager.couldNotCopyPath', "Couldn't copy the path."),
     });
 
-    const { s3Options, quickAccess } = useFileTargets({ target, isRemote, t });
+    const { s3Options, quickAccess } = useFileTargets({ target, isRemote, t, isCustomer, username: user?.username });
 
     const {
         selectedPaths,
@@ -306,7 +309,7 @@ function FileManager() {
                 >
                     <Upload size={14} /> {t('app.fileManager.upload', 'Upload')}
                 </Button>
-                {!isS3 && (
+                {!isS3 && !isCustomer && (
                     <Button type="button" size="sm" onClick={() => navigate('/terminal')}>
                         <Terminal size={14} /> {t('app.fileManager.terminal', 'Terminal')}
                     </Button>
@@ -464,6 +467,7 @@ function FileManager() {
                     setSidebarVisible={setSidebarVisible}
                     target={target}
                     setTarget={setTarget}
+                    isCustomer={isCustomer}
                     s3Options={s3Options}
                     isS3={isS3}
                     isRemote={isRemote}
