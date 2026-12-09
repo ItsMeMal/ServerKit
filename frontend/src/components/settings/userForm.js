@@ -35,6 +35,9 @@ export function validateUser(values, { isEditing = false } = {}) {
         errors.confirmPassword = 'Passwords do not match';
     }
     if (values.role === 'customer') {
+        if (!/^[a-z][a-z0-9_]{2,31}$/.test(values.username?.trim() || '')) {
+            errors.username = 'Hosting usernames must be 3–32 lowercase letters, numbers, or underscores, starting with a letter';
+        }
         for (const field of ['disk_quota_mb', 'inode_quota']) {
             const value = Number(values[field]);
             if (!Number.isInteger(value) || value < 0) {
