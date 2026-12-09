@@ -20,6 +20,7 @@ export const ROUTE_COMPONENTS = Object.freeze({
     Downloads: lazy(() => import('../pages/Downloads')),
     Errors: lazy(() => import('../pages/Errors')),
     FileManager: lazy(() => import('../pages/FileManager')),
+    HostingSites: lazy(() => import('../pages/HostingSites')),
     FleetProxy: lazy(() => import('../pages/FleetProxy')),
     GithubAppCallback: lazy(() => import('../pages/GithubAppCallback')),
     ImportWizard: lazy(() => import('../pages/ImportWizard')),
