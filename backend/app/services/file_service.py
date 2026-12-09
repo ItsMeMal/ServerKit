@@ -8,6 +8,7 @@ import mimetypes
 import hashlib
 import psutil
 from pathlib import Path
+from flask import has_request_context
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
@@ -106,16 +107,116 @@ class FileService:
     MAX_UPLOAD_SIZE = 100 * 1024 * 1024
 
     @classmethod
+    def customer_account_for_request(cls):
+        """Return the active caller's hosting account, if this is a customer request."""
+        if not has_request_context():
+            return None
+        try:
+            from app.middleware.rbac import get_current_user
+            user = get_current_user()
+            if not user or not getattr(user, "is_customer", False):
+                return None
+            account = user.hosting_account
+            if account is None or account.status != "active":
+                raise PermissionDeniedError("Hosting account is not active")
+            home = account.home_dir
+            if not home or not os.path.isabs(home) or os.path.islink(home):
+                raise PermissionDeniedError("Hosting account home is unavailable")
+            real_home = os.path.realpath(home)
+            expected_root = os.path.realpath("/home") + os.sep
+            if not real_home.startswith(expected_root):
+                raise PermissionDeniedError("Hosting account home is outside the hosting root")
+            if not os.path.isdir(real_home):
+                raise PermissionDeniedError("Hosting account home is unavailable")
+            return account
+        except PermissionDeniedError:
+            raise
+        except Exception:
+            return None
+
+    @classmethod
+    def customer_home_for_current_user(cls):
+        account = cls.customer_account_for_request()
+        return account.home_dir if account is not None else None
+
+    @classmethod
+    def resolve_request_path(cls, path: Optional[str], fallback: str = "/home") -> str:
+        """Resolve legacy File Manager roots to the caller's own home."""
+        account = cls.customer_account_for_request()
+        if account is None:
+            return path or fallback
+        if not path or path in ("/", "/home"):
+            return account.home_dir
+        return path
+
+    @classmethod
+    def _customer_directory_usage(cls, home_dir: str) -> Tuple[int, int]:
+        """Return (bytes, inodes) without following symlinks."""
+        total_bytes = 0
+        total_inodes = 1
+        for root, dirs, files in os.walk(home_dir, topdown=True, followlinks=False):
+            retained_dirs = []
+            for name in dirs:
+                full_path = os.path.join(root, name)
+                try:
+                    info = os.lstat(full_path)
+                except OSError:
+                    continue
+                total_inodes += 1
+                if stat.S_ISLNK(info.st_mode):
+                    total_bytes += info.st_size
+                else:
+                    retained_dirs.append(name)
+            dirs[:] = retained_dirs
+            for name in files:
+                full_path = os.path.join(root, name)
+                try:
+                    info = os.lstat(full_path)
+                except OSError:
+                    continue
+                total_inodes += 1
+                total_bytes += info.st_size
+        return total_bytes, total_inodes
+
+    @classmethod
+    def _customer_usage_payload(cls, account) -> Dict:
+        used_bytes, used_inodes = cls._customer_directory_usage(account.home_dir)
+        disk_limit = int(account.disk_quota_mb or 0) * 1024 * 1024
+        if disk_limit <= 0:
+            disk_limit = shutil.disk_usage(account.home_dir).total
+        free_bytes = max(0, disk_limit - used_bytes)
+        percent = round((used_bytes / disk_limit) * 100, 1) if disk_limit > 0 else 0
+        return {
+            "path": account.home_dir,
+            "total": disk_limit,
+            "used": used_bytes,
+            "free": free_bytes,
+            "percent": percent,
+            "total_human": cls._format_size(disk_limit),
+            "used_human": cls._format_size(used_bytes),
+            "free_human": cls._format_size(free_bytes),
+            "inode_limit": int(account.inode_quota or 0),
+            "inodes_used": used_inodes,
+            "inodes_free": max(0, int(account.inode_quota or 0) - used_inodes)
+                if account.inode_quota else None,
+            "quota_enforced": bool(account.quota_enforced),
+        }
+
+    @classmethod
     def is_path_allowed(cls, path: str) -> bool:
         """Check if path is within allowed directories and not panel-internal."""
         try:
             real_path = os.path.realpath(path)
+            account = cls.customer_account_for_request()
+            if account is not None:
+                real_home = os.path.realpath(account.home_dir)
+                return os.path.commonpath((real_home, real_path)) == real_home
             if any(real_path == root or real_path.startswith(root + os.sep)
                    for root in cls.PROTECTED_ROOTS):
                 return False
             return any(real_path == root or real_path.startswith(root + os.sep)
                        for root in cls.ALLOWED_ROOTS)
-        except (ValueError, OSError):
+        except (ValueError, OSError, PermissionDeniedError):
             return False
 
     @classmethod
@@ -171,6 +272,8 @@ class FileService:
     def get_file_info(cls, path: str) -> Optional[Dict]:
         """Get detailed information about a file or directory."""
         try:
+            if not cls.is_path_allowed(path):
+                return None
             if not os.path.exists(path):
                 return None
 
@@ -536,7 +639,14 @@ class FileService:
 
     @classmethod
     def get_disk_usage(cls, path: str) -> Dict:
-        """Get disk usage for a path."""
+        """Get disk usage for the requested path or the caller's hosting account."""
+        account = cls.customer_account_for_request()
+        if account is not None:
+            if not cls.is_path_allowed(path):
+                raise PermissionDeniedError(cls._DENIED)
+            return cls._customer_usage_payload(account)
+        if not cls.is_path_allowed(path):
+            raise PermissionDeniedError(cls._DENIED)
         try:
             # Validate path exists
             if not os.path.exists(path):
@@ -609,7 +719,25 @@ class FileService:
 
     @classmethod
     def get_all_disk_mounts(cls) -> Dict:
-        """Get disk usage for all physical mount points, deduplicated by device."""
+        """Get disk usage for physical mounts, or only the active customer's quota."""
+        account = cls.customer_account_for_request()
+        if account is not None:
+            usage = cls._customer_usage_payload(account)
+            mount = {
+                "device": "hosting-account",
+                "mountpoint": account.home_dir,
+                "fstype": "user-quota",
+                "total": usage["total"],
+                "used": usage["used"],
+                "free": usage["free"],
+                "percent": usage["percent"],
+                "total_human": usage["total_human"],
+                "used_human": usage["used_human"],
+                "free_human": usage["free_human"],
+                "inode_limit": usage["inode_limit"],
+                "inodes_used": usage["inodes_used"],
+            }
+            return {"mounts": [mount]}
         try:
             partitions = psutil.disk_partitions(all=False)
             mounts = []
