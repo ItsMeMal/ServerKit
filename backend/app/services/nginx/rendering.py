@@ -1,6 +1,7 @@
 """Pure vhost rendering. Inputs are values; output is text or a validation error."""
 import re
 from dataclasses import dataclass
+import re
 from typing import Dict, List, Optional
 
 from . import templates
@@ -85,11 +86,18 @@ def render_site_config(name: str, app_type: str, domains: List[str],
 
     # Select template based on app type
     if app_type in ['php', 'wordpress']:
+        selected_upstream = upstream or f'unix:/run/php/php{php_version}-fpm.sock'
+        if not re.fullmatch(
+            r'unix:/run/php/php[0-9]+(?:\.[0-9]+)?-fpm(?:-[A-Za-z0-9_-]+)?\.sock',
+            selected_upstream,
+        ):
+            return {'success': False, 'error': 'Invalid PHP-FPM socket path'}
         config = settings.PHP_SITE_TEMPLATE.format(
             name=name,
             domains=domains_str,
             root_path=root_path,
-            php_version=php_version
+            php_version=php_version,
+            upstream=selected_upstream,
         )
     elif app_type in ['flask', 'django', 'python']:
         if not port:

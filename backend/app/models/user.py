@@ -14,7 +14,8 @@ class User(JsonColumnMixin, db.Model):
     ROLE_ADMIN = 'admin'
     ROLE_DEVELOPER = 'developer'
     ROLE_VIEWER = 'viewer'
-    VALID_ROLES = [ROLE_ADMIN, ROLE_DEVELOPER, ROLE_VIEWER]
+    ROLE_CUSTOMER = 'customer'
+    VALID_ROLES = [ROLE_ADMIN, ROLE_DEVELOPER, ROLE_VIEWER, ROLE_CUSTOMER]
 
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
@@ -61,6 +62,10 @@ class User(JsonColumnMixin, db.Model):
 
     # Relationships
     applications = db.relationship('Application', backref='owner', lazy='dynamic')
+    hosting_account = db.relationship(
+        'HostingAccount', back_populates='user', uselist=False,
+        cascade='all, delete-orphan', passive_deletes=True,
+    )
 
     # Lockout durations (progressive: 5 min, 15 min, 1 hour)
     LOCKOUT_DURATIONS = [5, 15, 60]
@@ -89,6 +94,25 @@ class User(JsonColumnMixin, db.Model):
             'security': {'read': True, 'write': False},
             'terminal': {'read': True, 'write': False},
             'servers': {'read': True, 'write': False},
+            'users': {'read': False, 'write': False},
+            'settings': {'read': False, 'write': False},
+        },
+        'customer': {
+            # Customer accounts receive a narrow hosting surface. Each file
+            # operation is additionally confined to HostingAccount.home_dir.
+            'applications': {'read': True, 'write': False},
+            'domains': {'read': True, 'write': False},
+            'files': {'read': True, 'write': True},
+            'databases': {'read': True, 'write': False},
+            'backups': {'read': True, 'write': False},
+            'monitoring': {'read': False, 'write': False},
+            'security': {'read': False, 'write': False},
+            'email': {'read': False, 'write': False},
+            'git': {'read': False, 'write': False},
+            'cron': {'read': False, 'write': False},
+            'terminal': {'read': False, 'write': False},
+            'servers': {'read': False, 'write': False},
+            'docker': {'read': False, 'write': False},
             'users': {'read': False, 'write': False},
             'settings': {'read': False, 'write': False},
         },
@@ -170,9 +194,13 @@ class User(JsonColumnMixin, db.Model):
         return self.role in [self.ROLE_ADMIN, self.ROLE_DEVELOPER]
 
     @property
+    def is_customer(self):
+        return self.role == self.ROLE_CUSTOMER
+
+    @property
     def is_viewer(self):
-        """Check if user has viewer role or higher (all roles)."""
-        return self.role in self.VALID_ROLES
+        """Check whether the user has an operator-panel role."""
+        return self.role in (self.ROLE_ADMIN, self.ROLE_DEVELOPER, self.ROLE_VIEWER)
 
     def has_role(self, *roles):
         """Check if user has any of the specified roles."""
@@ -230,7 +258,9 @@ class User(JsonColumnMixin, db.Model):
             'updated_at': self.updated_at.isoformat(),
             'last_login_at': self.last_login_at.isoformat() if self.last_login_at else None,
             'created_by': self.created_by,
-            'is_admin': self.is_admin
+            'is_admin': self.is_admin,
+            'is_customer': self.is_customer,
+            'hosting_account': self.hosting_account.to_dict() if self.hosting_account else None
         }
 
     def get_backup_codes(self):

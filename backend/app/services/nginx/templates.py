@@ -16,7 +16,7 @@ PHP_SITE_TEMPLATE = '''server {{
     }}
 
     location ~ \\.php$ {{
-        fastcgi_pass unix:/run/php/php{php_version}-fpm.sock;
+        fastcgi_pass {upstream};
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
         include fastcgi_params;
         fastcgi_intercept_errors on;

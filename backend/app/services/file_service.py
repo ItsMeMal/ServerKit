@@ -8,6 +8,7 @@ import mimetypes
 import hashlib
 import psutil
 from pathlib import Path
+from flask import has_request_context
 from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
@@ -106,16 +107,187 @@ class FileService:
     MAX_UPLOAD_SIZE = 100 * 1024 * 1024
 
     @classmethod
+    def customer_account_for_request(cls):
+        """Return the active caller's hosting account, failing closed for customers."""
+        if not has_request_context():
+            return None
+
+        try:
+            from app.middleware.rbac import get_current_user
+            user = get_current_user()
+        except Exception as exc:
+            raise PermissionDeniedError("Could not resolve the authenticated file owner") from exc
+
+        if user is None or not getattr(user, "is_customer", False):
+            return None
+
+        try:
+            account = user.hosting_account
+            if account is None or account.status != "active":
+                raise PermissionDeniedError("Hosting account is not active")
+            home = account.home_dir
+            if not home or not os.path.isabs(home) or os.path.islink(home):
+                raise PermissionDeniedError("Hosting account home is unavailable")
+            real_home = os.path.realpath(home)
+            expected_root = os.path.realpath("/home") + os.sep
+            if not real_home.startswith(expected_root):
+                raise PermissionDeniedError("Hosting account home is outside the hosting root")
+            if not os.path.isdir(real_home):
+                raise PermissionDeniedError("Hosting account home is unavailable")
+            return account
+        except PermissionDeniedError:
+            raise
+        except Exception as exc:
+            raise PermissionDeniedError("Hosting account could not be verified") from exc
+
+    @classmethod
+    def customer_home_for_current_user(cls):
+        account = cls.customer_account_for_request()
+        return account.home_dir if account is not None else None
+
+    @classmethod
+    def resolve_request_path(cls, path: Optional[str], fallback: str = "/home") -> str:
+        """Resolve legacy File Manager roots to the caller's own home."""
+        account = cls.customer_account_for_request()
+        if account is None:
+            return path or fallback
+        if not path or path in ("/", "/home"):
+            return account.home_dir
+        return path
+
+    @classmethod
+    def _customer_directory_usage(cls, home_dir: str) -> Tuple[int, int]:
+        """Return (bytes, inodes) without following symlinks."""
+        total_bytes = 0
+        total_inodes = 1
+        for root, dirs, files in os.walk(home_dir, topdown=True, followlinks=False):
+            retained_dirs = []
+            for name in dirs:
+                full_path = os.path.join(root, name)
+                try:
+                    info = os.lstat(full_path)
+                except OSError:
+                    continue
+                total_inodes += 1
+                if stat.S_ISLNK(info.st_mode):
+                    total_bytes += info.st_size
+                else:
+                    retained_dirs.append(name)
+            dirs[:] = retained_dirs
+            for name in files:
+                full_path = os.path.join(root, name)
+                try:
+                    info = os.lstat(full_path)
+                except OSError:
+                    continue
+                total_inodes += 1
+                total_bytes += info.st_size
+        return total_bytes, total_inodes
+
+    @classmethod
+    def _customer_usage_payload(cls, account) -> Dict:
+        used_bytes, used_inodes = cls._customer_directory_usage(account.home_dir)
+        disk_limit = int(account.disk_quota_mb or 0) * 1024 * 1024
+        if disk_limit <= 0:
+            disk_limit = shutil.disk_usage(account.home_dir).total
+        free_bytes = max(0, disk_limit - used_bytes)
+        percent = round((used_bytes / disk_limit) * 100, 1) if disk_limit > 0 else 0
+        return {
+            "path": account.home_dir,
+            "total": disk_limit,
+            "used": used_bytes,
+            "free": free_bytes,
+            "percent": percent,
+            "total_human": cls._format_size(disk_limit),
+            "used_human": cls._format_size(used_bytes),
+            "free_human": cls._format_size(free_bytes),
+            "inode_limit": int(account.inode_quota or 0),
+            "inodes_used": used_inodes,
+            "inodes_free": max(0, int(account.inode_quota or 0) - used_inodes)
+                if account.inode_quota else None,
+            "quota_enforced": bool(account.quota_enforced),
+        }
+
+    @classmethod
+    def _is_customer_home_root(cls, path: str) -> bool:
+        account = cls.customer_account_for_request()
+        if account is None:
+            return False
+        try:
+            return os.path.realpath(path) == os.path.realpath(account.home_dir)
+        except (ValueError, OSError):
+            return False
+
+    @classmethod
+    def _customer_ids(cls):
+        account = cls.customer_account_for_request()
+        if account is None:
+            return None
+        if pwd is None:
+            raise PermissionDeniedError("Customer file ownership requires a POSIX account")
+        try:
+            info = pwd.getpwnam(account.unix_username)
+        except KeyError as exc:
+            raise PermissionDeniedError("Customer Linux account is unavailable") from exc
+        return info.pw_uid, info.pw_gid
+
+    @classmethod
+    def apply_customer_ownership(cls, path: str, recursive: bool = False) -> None:
+        """Assign mutations made by the root panel process to the customer UID."""
+        ids = cls._customer_ids()
+        if ids is None:
+            return
+        uid, customer_gid = ids
+        account = cls.customer_account_for_request()
+        public_root = os.path.abspath(os.path.join(account.home_dir, "public_html"))
+        try:
+            web_gid = grp.getgrnam("www-data").gr_gid if grp is not None else None
+        except KeyError as exc:
+            raise PermissionDeniedError("The www-data group is unavailable") from exc
+        if web_gid is None:
+            raise PermissionDeniedError("The web server group is unavailable")
+
+        def chown_one(candidate):
+            absolute = os.path.abspath(candidate)
+            try:
+                inside_public_root = os.path.commonpath((public_root, absolute)) == public_root
+            except ValueError:
+                inside_public_root = False
+            gid = web_gid if inside_public_root else customer_gid
+            try:
+                os.chown(candidate, uid, gid, follow_symlinks=False)
+            except (OSError, NotImplementedError) as exc:
+                raise PermissionDeniedError(
+                    "Could not assign the file to the hosting account owner"
+                ) from exc
+
+        if recursive and os.path.isdir(path) and not os.path.islink(path):
+            chown_one(path)
+            for root, dirs, files in os.walk(path, topdown=True, followlinks=False):
+                for name in dirs + files:
+                    chown_one(os.path.join(root, name))
+                for name in list(dirs):
+                    full_path = os.path.join(root, name)
+                    if os.path.islink(full_path):
+                        dirs.remove(name)
+        else:
+            chown_one(path)
+
+    @classmethod
     def is_path_allowed(cls, path: str) -> bool:
         """Check if path is within allowed directories and not panel-internal."""
         try:
             real_path = os.path.realpath(path)
+            account = cls.customer_account_for_request()
+            if account is not None:
+                real_home = os.path.realpath(account.home_dir)
+                return os.path.commonpath((real_home, real_path)) == real_home
             if any(real_path == root or real_path.startswith(root + os.sep)
                    for root in cls.PROTECTED_ROOTS):
                 return False
             return any(real_path == root or real_path.startswith(root + os.sep)
                        for root in cls.ALLOWED_ROOTS)
-        except (ValueError, OSError):
+        except (ValueError, OSError, PermissionDeniedError):
             return False
 
     @classmethod
@@ -171,6 +343,8 @@ class FileService:
     def get_file_info(cls, path: str) -> Optional[Dict]:
         """Get detailed information about a file or directory."""
         try:
+            if not cls.is_path_allowed(path):
+                return None
             if not os.path.exists(path):
                 return None
 
@@ -318,10 +492,12 @@ class FileService:
             if create_backup and os.path.exists(path):
                 backup_path = f"{path}.bak"
                 shutil.copy2(path, backup_path)
+                cls.apply_customer_ownership(backup_path)
 
             # Write file
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
+            cls.apply_customer_ownership(path)
 
             return {
                 'path': path,
@@ -343,11 +519,14 @@ class FileService:
         try:
             # Ensure parent directory exists
             parent = os.path.dirname(path)
-            if not os.path.exists(parent):
+            parent_was_missing = not os.path.exists(parent)
+            if parent_was_missing:
                 os.makedirs(parent)
 
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(content)
+            cls.apply_customer_ownership(parent, recursive=parent_was_missing)
+            cls.apply_customer_ownership(path)
 
             return {'path': path}
         except PermissionError as e:
@@ -365,6 +544,7 @@ class FileService:
 
         try:
             os.makedirs(path)
+            cls.apply_customer_ownership(path, recursive=True)
             return {'path': path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
@@ -374,6 +554,8 @@ class FileService:
     @classmethod
     def delete(cls, path: str) -> Dict:
         """Delete a file or directory."""
+        if cls._is_customer_home_root(path):
+            raise PermissionDeniedError("The hosting account root cannot be deleted")
         cls._require_writable(path)
         cls._require_no_protected_inside(path)
 
@@ -394,6 +576,8 @@ class FileService:
     @classmethod
     def rename(cls, old_path: str, new_name: str) -> Dict:
         """Rename a file or directory."""
+        if cls._is_customer_home_root(old_path):
+            raise PermissionDeniedError("The hosting account root cannot be renamed")
         cls._require_writable(old_path)
         cls._require_no_protected_inside(old_path)
 
@@ -429,6 +613,8 @@ class FileService:
         # is written, so it gets the full check.
         if not cls.is_path_allowed(src_path):
             raise PermissionDeniedError(cls._DENIED)
+        if cls._is_customer_home_root(src_path):
+            raise PermissionDeniedError("The hosting account root cannot be copied")
         cls._require_no_protected_inside(src_path)
         cls._require_writable(dest_path)
 
@@ -445,6 +631,7 @@ class FileService:
                 shutil.copytree(src_path, dest_path, symlinks=True)
             else:
                 shutil.copy2(src_path, dest_path)
+            cls.apply_customer_ownership(dest_path, recursive=True)
             return {'src': src_path, 'dest': dest_path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
@@ -454,6 +641,8 @@ class FileService:
     @classmethod
     def move(cls, src_path: str, dest_path: str) -> Dict:
         """Move a file or directory."""
+        if cls._is_customer_home_root(src_path):
+            raise PermissionDeniedError("The hosting account root cannot be moved")
         # A move removes the source, so unlike copy both ends must be writable.
         for candidate in (src_path, dest_path):
             cls._require_writable(candidate)
@@ -467,6 +656,7 @@ class FileService:
 
         try:
             shutil.move(src_path, dest_path)
+            cls.apply_customer_ownership(dest_path, recursive=True)
             return {'src': src_path, 'dest': dest_path}
         except PermissionError as e:
             raise PermissionDeniedError('Permission denied') from e
@@ -476,6 +666,8 @@ class FileService:
     @classmethod
     def change_permissions(cls, path: str, mode: str) -> Dict:
         """Change file/directory permissions."""
+        if cls._is_customer_home_root(path):
+            raise PermissionDeniedError("The hosting account root permissions are managed by the panel")
         cls._require_writable(path)
 
         if not os.path.exists(path):
@@ -536,7 +728,14 @@ class FileService:
 
     @classmethod
     def get_disk_usage(cls, path: str) -> Dict:
-        """Get disk usage for a path."""
+        """Get disk usage for the requested path or the caller's hosting account."""
+        account = cls.customer_account_for_request()
+        if account is not None:
+            if not cls.is_path_allowed(path):
+                raise PermissionDeniedError(cls._DENIED)
+            return cls._customer_usage_payload(account)
+        if not cls.is_path_allowed(path):
+            raise PermissionDeniedError(cls._DENIED)
         try:
             # Validate path exists
             if not os.path.exists(path):
@@ -609,7 +808,25 @@ class FileService:
 
     @classmethod
     def get_all_disk_mounts(cls) -> Dict:
-        """Get disk usage for all physical mount points, deduplicated by device."""
+        """Get disk usage for physical mounts, or only the active customer's quota."""
+        account = cls.customer_account_for_request()
+        if account is not None:
+            usage = cls._customer_usage_payload(account)
+            mount = {
+                "device": "hosting-account",
+                "mountpoint": account.home_dir,
+                "fstype": "user-quota",
+                "total": usage["total"],
+                "used": usage["used"],
+                "free": usage["free"],
+                "percent": usage["percent"],
+                "total_human": usage["total_human"],
+                "used_human": usage["used_human"],
+                "free_human": usage["free_human"],
+                "inode_limit": usage["inode_limit"],
+                "inodes_used": usage["inodes_used"],
+            }
+            return {"mounts": [mount]}
         try:
             partitions = psutil.disk_partitions(all=False)
             mounts = []

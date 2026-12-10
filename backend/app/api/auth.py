@@ -130,6 +130,11 @@ def register():
         role = User.ROLE_ADMIN
     elif invitation:
         role = invitation.role
+        if role == User.ROLE_CUSTOMER:
+            raise ValidationError(
+                'Customer accounts must be provisioned by an administrator.',
+                code='auth.customer_requires_provisioning',
+            )
     else:
         role = User.ROLE_DEVELOPER
 
@@ -617,6 +622,11 @@ def update_current_user():
             auth_time = get_jwt().get('auth_time', 0)
             if not isinstance(auth_time, (int, float)) or time.time() - auth_time > 300:
                 raise PermissionDeniedError('Sign in again before setting a password')
+
+    if user.is_customer and 'username' in data and data['username'] != user.username:
+        raise PermissionDeniedError(
+            'Your hosting username is fixed because it owns your Linux account and home directory.'
+        )
 
     if 'username' in data:
         existing = User.query.filter_by(username=data['username']).first()

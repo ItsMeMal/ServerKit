@@ -33,6 +33,10 @@ def create_invitation():
 
     email = data.get('email')  # Optional
     role = data.get('role', 'developer')
+    if role == 'customer':
+        return jsonify({
+            'error': 'Customer accounts must be created through Users so the Linux hosting account and quotas are provisioned together.'
+        }), 400
     permissions = data.get('permissions')
     expires_in_days = data.get('expires_in_days', 7)
 

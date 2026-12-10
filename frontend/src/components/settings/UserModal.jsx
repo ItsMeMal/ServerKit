@@ -22,6 +22,7 @@ const UserModal = ({ user, onSave, onClose }) => {
 
     const isEditing = !!user;
     const isSelf = user?.id === currentUser?.id;
+    const isCustomer = user?.role === 'customer';
     const form = useForm({
         initialValues: valuesForUser(user),
         validate: (values) => validateUser(values, { isEditing }),
@@ -78,6 +79,7 @@ const UserModal = ({ user, onSave, onClose }) => {
                                 id="username"
                                 placeholder={t('app.userModal.enterUsername', 'Enter username')}
                                 required
+                                disabled={isCustomer}
                             />
                         </FormField>
 
@@ -118,7 +120,7 @@ const UserModal = ({ user, onSave, onClose }) => {
                             <Select
                                 value={form.values.role}
                                 onValueChange={handleRoleChange}
-                                disabled={isSelf}
+                                disabled={isSelf || isCustomer}
                             >
                                 <SelectTrigger id="role">
                                     <SelectValue />
@@ -127,12 +129,109 @@ const UserModal = ({ user, onSave, onClose }) => {
                                     <SelectItem value="admin">{t('app.userModal.adminFullAccess', 'Admin - full access')}</SelectItem>
                                     <SelectItem value="developer">{t('app.userModal.developerManageAppsAndDeployments', 'Developer - manage services and deployments')}</SelectItem>
                                     <SelectItem value="viewer">{t('app.userModal.viewerReadOnlyAccess', 'Viewer - read-only access')}</SelectItem>
+                                    <SelectItem value="customer">{t('app.userModal.customerHostingAccount', 'Customer - shared hosting account')}</SelectItem>
                                 </SelectContent>
                             </Select>
                             {isSelf && (
                                 <span className="form-help">{t('app.userModal.youCannotChangeYourOwnRole', 'You cannot change your own role')}</span>
                             )}
+                            {isCustomer && (
+                                <span className="form-help">
+                                    {t('app.userModal.hostingRoleLockedToLinuxAccount', 'Customer role and username are tied to the Linux hosting account. Deprovision it before changing either.')}
+                                </span>
+                            )}
                         </div>
+
+                        {form.values.role === 'customer' && (
+                            <div className="form-group customer-hosting-limits">
+                                <h4>{t('app.userModal.hostingLimits', 'Hosting account limits')}</h4>
+                                <FormRow>
+                                    <FormField
+                                        label={t('app.userModal.diskQuotaMb', 'Disk quota (MB)')}
+                                        htmlFor="diskQuotaMb"
+                                        required
+                                        error={form.getFieldError('disk_quota_mb')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('disk_quota_mb')}
+                                            id="diskQuotaMb"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.inodeQuota', 'Inode quota')}
+                                        htmlFor="inodeQuota"
+                                        required
+                                        error={form.getFieldError('inode_quota')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('inode_quota')}
+                                            id="inodeQuota"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                </FormRow>
+                                <FormRow>
+                                    <FormField
+                                        label={t('app.userModal.maxWebsites', 'Max websites')}
+                                        htmlFor="maxWebsites"
+                                        required
+                                        error={form.getFieldError('max_websites')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_websites')}
+                                            id="maxWebsites"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.maxDatabases', 'Max databases')}
+                                        htmlFor="maxDatabases"
+                                        required
+                                        error={form.getFieldError('max_databases')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_databases')}
+                                            id="maxDatabases"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                    <FormField
+                                        label={t('app.userModal.maxDatabaseUsers', 'Max database users')}
+                                        htmlFor="maxDatabaseUsers"
+                                        required
+                                        error={form.getFieldError('max_database_users')}
+                                    >
+                                        <Input
+                                            {...form.getFieldProps('max_database_users')}
+                                            id="maxDatabaseUsers"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            required
+                                        />
+                                    </FormField>
+                                </FormRow>
+                                <span className="form-help">
+                                    {t('app.userModal.zeroMeansUnlimited', '0 = unlimited. Website and database counts are checked by the hosting API.')}
+                                </span>
+                                <span className="form-help">
+                                    {t('app.userModal.hardFilesystemQuotaOnly', '0 = unlimited. Set a positive disk or inode quota only after Linux user quotas are enabled on the filesystem containing /home.')}
+                                </span>
+                            </div>
+                        )}
 
                         <div className="form-group">
                             <label className="checkbox-label">
@@ -163,9 +262,13 @@ const UserModal = ({ user, onSave, onClose }) => {
                                 <span className="role-name">{t('app.userModal.viewer', 'Viewer')}</span>
                                 <span className="role-desc">{t('app.userModal.readOnlyAccessToDashboardsAnd', 'Read-only access to dashboards and logs')}</span>
                             </div>
+                            <div className="role-item">
+                                <span className="role-name">{t('app.userModal.customer', 'Customer')}</span>
+                                <span className="role-desc">{t('app.userModal.customerOwnsHostingOnly', 'Access to their own hosting files and account resources only')}</span>
+                            </div>
                         </div>
 
-                        {form.values.role !== 'admin' && (
+                        {form.values.role !== 'admin' && form.values.role !== 'customer' && (
                             <div className="customize-permissions-section">
                                 <Button
                                     type="button"

@@ -19,6 +19,7 @@ import { serverTarget, targetServerId } from '@/utils/serverTarget';
 import { TREE_ROOTS } from './fileTypes';
 
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../contexts/useAuth.js';
 
 import { formatTime } from '@/utils/intl';
 function mountDisplayName(mount) {
@@ -32,6 +33,7 @@ function mountDisplayName(mount) {
 export default function FileManagerSidebar({
     sidebarVisible,
     setSidebarVisible,
+    isCustomer = false,
     target,
     setTarget,
     s3Options,
@@ -60,6 +62,7 @@ export default function FileManagerSidebar({
     };
 
     const { t } = useTranslation();
+    const { user } = useAuth();
     return (
         <>
             {sidebarVisible && (
@@ -74,28 +77,38 @@ export default function FileManagerSidebar({
                         >
                             <X size={14} />
                         </Button>
-                        <ServerPicker
-                            capability="files"
-                            value={targetServerId(target)}
-                            onChange={(id, server) =>
-                                setTarget(serverTarget(id, server || (id === 's3' ? null : {})))
-                            }
-                            extraOptions={s3Options}
-                            className="file-manager-source__picker"
-                        />
-                        <div className="file-manager-source__meta">
-                            <span
-                                className={`file-manager-source__dot${isS3 ? ' is-cloud' : ''}`}
-                                aria-hidden="true"
-                            />
-                            <span>
-                                {isRemote
-                                    ? t('app.fileManager.remoteAgent', 'Remote agent')
-                                    : isS3
-                                      ? t('app.fileManager.objectStorage', 'Object storage')
-                                      : t('app.fileManager.localPanelHost', 'Panel server')}
-                            </span>
-                        </div>
+                        {isCustomer ? (
+                            <div className="file-manager-source__meta">
+                                <span className="file-manager-source__dot" aria-hidden="true" />
+                                <span>{t('app.fileManager.myHostingAccount', 'My hosting account')}</span>
+                                <strong>{user?.username}</strong>
+                            </div>
+                        ) : (
+                            <>
+                                <ServerPicker
+                                    capability="files"
+                                    value={targetServerId(target)}
+                                    onChange={(id, server) =>
+                                        setTarget(serverTarget(id, server || (id === 's3' ? null : {})))
+                                    }
+                                    extraOptions={s3Options}
+                                    className="file-manager-source__picker"
+                                />
+                                <div className="file-manager-source__meta">
+                                    <span
+                                        className={`file-manager-source__dot${isS3 ? ' is-cloud' : ''}`}
+                                        aria-hidden="true"
+                                    />
+                                    <span>
+                                        {isRemote
+                                            ? t('app.fileManager.remoteAgent', 'Remote agent')
+                                            : isS3
+                                              ? t('app.fileManager.objectStorage', 'Object storage')
+                                              : t('app.fileManager.localPanelHost', 'Panel server')}
+                                    </span>
+                                </div>
+                            </>
+                        )}
                     </div>
 
                     {!isRemote && !isS3 && (
@@ -183,48 +196,50 @@ export default function FileManagerSidebar({
                                 </div>
                             </div>
 
-                            <div className="sidebar-section">
-                                <div className="sidebar-section-header sidebar-section-header--split">
-                                    <Button
-                                        variant="unstyled"
-                                        type="button"
-                                        className="sidebar-section-toggle"
-                                        onClick={() => setTreeCollapsed(!treeCollapsed)}
-                                        title={t('app.fileManager.folders', 'Folders')}
-                                    >
-                                        <FolderTreeIcon size={16} />
-                                        <span>{t('app.fileManager.fileSystem', 'File system')}</span>
-                                        {treeCollapsed ? (
-                                            <ChevronRight size={16} />
-                                        ) : (
-                                            <ChevronDown size={16} />
-                                        )}
-                                    </Button>
-                                    <Button
-                                        variant="unstyled"
-                                        type="button"
-                                        className="sidebar-action-btn"
-                                        onClick={() => setDialog({ kind: 'newFolder' })}
-                                        disabled={isRemote}
-                                        title={t('app.fileManager.newFolder', 'New folder')}
-                                    >
-                                        <FolderPlus size={14} />
-                                    </Button>
-                                </div>
-                                {!treeCollapsed && (
-                                    <div className="sidebar-section-content tree-content">
-                                        <FolderTree
-                                            roots={TREE_ROOTS}
-                                            expanded={treeExpanded}
-                                            treeCache={treeCache}
-                                            treeLoading={treeLoading}
-                                            currentPath={currentPath}
-                                            onNavigate={navigateTo}
-                                            onToggle={toggleTreeExpand}
-                                        />
+                            {!isCustomer && (
+                                <div className="sidebar-section">
+                                    <div className="sidebar-section-header sidebar-section-header--split">
+                                        <Button
+                                            variant="unstyled"
+                                            type="button"
+                                            className="sidebar-section-toggle"
+                                            onClick={() => setTreeCollapsed(!treeCollapsed)}
+                                            title={t('app.fileManager.folders', 'Folders')}
+                                        >
+                                            <FolderTreeIcon size={16} />
+                                            <span>{t('app.fileManager.fileSystem', 'File system')}</span>
+                                            {treeCollapsed ? (
+                                                <ChevronRight size={16} />
+                                            ) : (
+                                                <ChevronDown size={16} />
+                                            )}
+                                        </Button>
+                                        <Button
+                                            variant="unstyled"
+                                            type="button"
+                                            className="sidebar-action-btn"
+                                            onClick={() => setDialog({ kind: 'newFolder' })}
+                                            disabled={isRemote}
+                                            title={t('app.fileManager.newFolder', 'New folder')}
+                                        >
+                                            <FolderPlus size={14} />
+                                        </Button>
                                     </div>
-                                )}
-                            </div>
+                                    {!treeCollapsed && (
+                                        <div className="sidebar-section-content tree-content">
+                                            <FolderTree
+                                                roots={TREE_ROOTS}
+                                                expanded={treeExpanded}
+                                                treeCache={treeCache}
+                                                treeLoading={treeLoading}
+                                                currentPath={currentPath}
+                                                onNavigate={navigateTo}
+                                                onToggle={toggleTreeExpand}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </>
                     )}
                 </aside>

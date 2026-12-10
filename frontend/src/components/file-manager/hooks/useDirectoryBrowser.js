@@ -27,11 +27,21 @@ export default function useDirectoryBrowser({
     remoteGuard,
     toast,
     t,
+    customerHomePath = null,
 }) {
     const [searchParams, setSearchParams] = useSearchParams();
+    const isWithinCustomerHome = (path) => {
+        if (!customerHomePath || !path) return false;
+        const home = customerHomePath.replace(/\/+$/, '');
+        return path === home || path.startsWith(`${home}/`);
+    };
+    const defaultPath = customerHomePath || '/home';
     const previousTargetRef = useRef({ kind: target.kind, server_id: target.server_id });
     // ─── core ────────────────────────────────────────────
-    const [currentPath, setCurrentPath] = useState(() => searchParams.get('path') || '/home');
+    const [currentPath, setCurrentPath] = useState(() => {
+        const requested = searchParams.get('path');
+        return isWithinCustomerHome(requested) ? requested : defaultPath;
+    });
     const [entries, setEntries] = useState([]);
     const [parentPath, setParentPath] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -63,7 +73,8 @@ export default function useDirectoryBrowser({
     );
 
     useEffect(() => {
-        const pathFromUrl = searchParams.get('path') || '/home';
+        const requested = searchParams.get('path');
+        const pathFromUrl = isWithinCustomerHome(requested) ? requested : defaultPath;
         if (pathFromUrl !== currentPath) {
             setCurrentPath(pathFromUrl);
         }
@@ -99,7 +110,7 @@ export default function useDirectoryBrowser({
                 ? target.allowedPaths?.[0] || currentPath
                 : target.kind === 's3'
                   ? '/'
-                  : '/home';
+                  : defaultPath;
         navByHistory.current = nextPath !== currentPath;
         setHistory([nextPath]);
         setHistoryIdx(0);

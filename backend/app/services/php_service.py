@@ -302,7 +302,8 @@ env[TEMP] = /tmp
 
     @classmethod
     def create_pool(cls, version: str, pool_name: str, config: Dict = None) -> Dict:
-        """Create a new FPM pool."""
+        """Create and validate a new FPM pool before enabling it."""
+        config = config or {}
         pool_file, error = cls._pool_file(version, pool_name)
         if error:
             return {'success': False, 'error': error}
@@ -345,10 +346,31 @@ env[TEMP] = /tmp
             if not written['success']:
                 return {'success': False, 'error': written['error']}
 
-            # Restart FPM
-            cls.restart_fpm(version)
+            # Validate the complete PHP-FPM configuration before restarting
+            # the shared service. A syntax error here would otherwise leave the
+            # pool file behind while the restart result was ignored.
+            validation = run_checked([f'/usr/sbin/php-fpm{version}', '-t'], timeout=15)
+            if not validation.get('success'):
+                run_privileged(['rm', '-f', pool_file])
+                return {
+                    'success': False,
+                    'error': validation.get('error') or validation.get('output') or 'PHP-FPM configuration validation failed',
+                }
+
+            restarted = cls.restart_fpm(version)
+            if not restarted.get('success'):
+                run_privileged(['rm', '-f', pool_file])
+                cls.restart_fpm(version)
+                return {
+                    'success': False,
+                    'error': restarted.get('error') or restarted.get('message') or 'PHP-FPM restart failed',
+                }
             return {'success': True, 'message': f'Pool {pool_name} created', 'file': pool_file}
         except Exception as e:
+            try:
+                run_privileged(['rm', '-f', pool_file])
+            except Exception:
+                pass
             return {'success': False, 'error': str(e)}
 
     @classmethod

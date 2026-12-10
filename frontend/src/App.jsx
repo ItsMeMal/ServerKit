@@ -83,7 +83,7 @@ function DevOnlyRoute({ children }) {
 }
 
 function PrivateRoute({ children }) {
-    const { isAuthenticated, loading, needsSetup, needsMigration } = useAuth();
+    const { isAuthenticated, loading, needsSetup, needsMigration, user } = useAuth();
     const location = useLocation();
 
     if (loading) {
@@ -99,6 +99,15 @@ function PrivateRoute({ children }) {
         return <Navigate to="/setup" />;
     }
 
+    if (isAuthenticated && user?.role === 'customer') {
+        const customerPath = (
+            location.pathname === '/hosting'
+            || location.pathname.startsWith('/hosting/')
+            || location.pathname === '/files'
+            || location.pathname.startsWith('/files/')
+        );
+        if (!customerPath) return <Navigate to="/hosting" replace />;
+    }
     if (isAuthenticated) return children;
 
     // Park the destination so login can return to it. Deep links into the

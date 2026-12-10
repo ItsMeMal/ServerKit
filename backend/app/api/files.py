@@ -3,7 +3,7 @@
 from flask import Blueprint, request, jsonify, send_file
 from app.error_reporting import unexpected_response
 from app.exceptions import NotFoundError, PermissionDeniedError, ValidationError, permission_denied
-from ..middleware.rbac import permission_required
+from ..middleware.rbac import admin_required, permission_required
 from ..services.file_service import FileService
 from ..services.storage_provider_service import StorageProviderService
 from app.api._request import json_object
@@ -17,7 +17,7 @@ files_bp = Blueprint('files', __name__)
 @permission_required('files', 'read')
 def browse_directory():
     """List directory contents."""
-    path = request.args.get('path', '/home')
+    path = FileService.resolve_request_path(request.args.get('path'), fallback='/home')
     show_hidden = request.args.get('show_hidden', 'false').lower() == 'true'
 
     result = FileService.list_directory(path, show_hidden=show_hidden)
@@ -219,7 +219,7 @@ def change_permissions():
 @permission_required('files', 'read')
 def search_files():
     """Search for files matching a pattern."""
-    directory = request.args.get('directory', '/home')
+    directory = FileService.resolve_request_path(request.args.get('directory'), fallback='/home')
     pattern = request.args.get('pattern')
     max_results = request.args.get('max_results', 100, type=int)
 
@@ -235,7 +235,7 @@ def search_files():
 @permission_required('files', 'read')
 def get_disk_usage():
     """Get disk usage for a path."""
-    path = request.args.get('path', '/')
+    path = FileService.resolve_request_path(request.args.get('path'), fallback='/')
 
     result = FileService.get_disk_usage(path)
 
@@ -255,7 +255,7 @@ def get_disk_mounts():
 @permission_required('files', 'read')
 def analyze_directory():
     """Analyze directory sizes."""
-    path = request.args.get('path', '/home')
+    path = FileService.resolve_request_path(request.args.get('path'), fallback='/home')
     depth = request.args.get('depth', 2, type=int)
     limit = request.args.get('limit', 20, type=int)
 
@@ -268,7 +268,7 @@ def analyze_directory():
 @permission_required('files', 'read')
 def get_type_breakdown():
     """Get file type breakdown for a directory."""
-    path = request.args.get('path', '/home')
+    path = FileService.resolve_request_path(request.args.get('path'), fallback='/home')
     max_depth = request.args.get('max_depth', 3, type=int)
 
     result = FileService.get_file_type_breakdown(path, max_depth=max_depth)
@@ -344,11 +344,23 @@ def upload_file():
 
         # Ensure parent directory exists
         parent = os.path.dirname(full_path)
-        if not os.path.exists(parent):
+        parent_was_missing = not os.path.exists(parent)
+        if parent_was_missing:
             os.makedirs(parent)
 
-        # Save file
+        # Save file and attribute it to the hosting UID. The panel itself
+        # runs as root; without this chown, user quotas would not count uploads.
         file.save(full_path)
+        if parent_was_missing:
+            FileService.apply_customer_ownership(parent, recursive=True)
+        try:
+            FileService.apply_customer_ownership(full_path)
+        except Exception:
+            try:
+                os.remove(full_path)
+            except OSError:
+                pass
+            raise
 
         return jsonify({
             'success': True,
@@ -365,7 +377,7 @@ def upload_file():
 # ── S3 / object-storage browser (reuses the configured backup storage creds) ──
 
 @files_bp.route('/s3/browse', methods=['GET'])
-@permission_required('files', 'read')
+@admin_required
 def s3_browse():
     """List a bucket prefix in the same entry shape as the local browser."""
     path = request.args.get('path', '/')
@@ -374,7 +386,7 @@ def s3_browse():
 
 
 @files_bp.route('/s3/read', methods=['GET'])
-@permission_required('files', 'read')
+@admin_required
 def s3_read():
     """Read a text object for in-app editing."""
     path = request.args.get('path')
@@ -385,7 +397,7 @@ def s3_read():
 
 
 @files_bp.route('/s3/write', methods=['POST'])
-@permission_required('files', 'write')
+@admin_required
 def s3_write():
     """Write (create or overwrite) an object from text content."""
     data = json_object()
@@ -400,7 +412,7 @@ def s3_write():
 
 
 @files_bp.route('/s3/delete', methods=['DELETE'])
-@permission_required('files', 'write')
+@admin_required
 def s3_delete():
     """Delete an object (or every object beneath a prefix)."""
     path = request.args.get('path')
@@ -411,7 +423,7 @@ def s3_delete():
 
 
 @files_bp.route('/s3/download-url', methods=['GET'])
-@permission_required('files', 'read')
+@admin_required
 def s3_download_url():
     """Return a short-lived presigned URL the browser can download directly."""
     path = request.args.get('path')
@@ -422,7 +434,7 @@ def s3_download_url():
 
 
 @files_bp.route('/s3/upload', methods=['POST'])
-@permission_required('files', 'write')
+@admin_required
 def s3_upload():
     """Upload a file into the bucket at the given prefix."""
     if 'file' not in request.files:
