@@ -10,6 +10,25 @@ depends_on = None
 
 
 def upgrade():
+    # MigrationService performs db.create_all() before Alembic on existing
+    # installations. That may create this model table before this revision is
+    # reached, so make this revision safe to resume in that state.
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if "hosting_accounts" in inspector.get_table_names():
+        existing_indexes = {
+            index["name"] for index in inspector.get_indexes("hosting_accounts")
+        }
+        expected_indexes = (
+            ("ix_hosting_accounts_user_id", ["user_id"], True),
+            ("ix_hosting_accounts_unix_username", ["unix_username"], True),
+            ("ix_hosting_accounts_status", ["status"], False),
+        )
+        for name, columns, unique in expected_indexes:
+            if name not in existing_indexes:
+                op.create_index(name, "hosting_accounts", columns, unique=unique)
+        return
+
     op.create_table(
         "hosting_accounts",
         sa.Column("id", sa.Integer(), primary_key=True),
